@@ -15,6 +15,7 @@ struct SyncConflict {
     let update: [String: Any]
     let edits: [String: Int]
     let remoteScore: String
+    let remoteChanged: Date
 }
 
 extension GameState {
@@ -36,6 +37,7 @@ extension GameState {
     /// Call on every change made on this device, before saving and sending it.
     func recordEdit() {
         edits[device, default: 0] += 1
+        lastChanged = Date()
     }
 
     // MARK: - Sending
@@ -66,6 +68,7 @@ extension GameState {
             "winningTeam": winningTeam,
             "paletteIndex": paletteIndex,
             "edits": edits,
+            "lastChanged": lastChanged.timeIntervalSince1970,
             "history": history.map(\.packed)
         ]
         if let finishedAt { payload["finishedAt"] = finishedAt.timeIntervalSince1970 }
@@ -121,9 +124,27 @@ extension GameState {
         if let known = syncConflict?.edits, Self.includes(known, remoteEdits) { return .none }
         syncConflict = SyncConflict(
             update: payload, edits: remoteEdits,
-            remoteScore: "\(payload["scoreA"] as? Int ?? 0)–\(payload["scoreB"] as? Int ?? 0)"
+            remoteScore: "\(payload["scoreA"] as? Int ?? 0)–\(payload["scoreB"] as? Int ?? 0)",
+            remoteChanged: Self.date(payload["lastChanged"]) ?? .distantPast
         )
         return .state
+    }
+
+    struct ConflictChoice: Identifiable {
+        let isLocal: Bool
+        let label: String
+        var id: Bool { isLocal }
+    }
+
+    /// Both scores with the time each was entered. The newer one is first, as it is usually right.
+    func conflictChoices(_ conflict: SyncConflict) -> [ConflictChoice] {
+        let sameMinute = Calendar.current.isDate(lastChanged, equalTo: conflict.remoteChanged, toGranularity: .minute)
+        func time(_ date: Date) -> String {
+            date.formatted(date: .omitted, time: sameMinute ? .standard : .shortened)
+        }
+        let local = ConflictChoice(isLocal: true, label: "\(Self.thisDeviceName) \(scoreA)–\(scoreB), \(time(lastChanged))")
+        let remote = ConflictChoice(isLocal: false, label: "\(Self.otherDeviceName) \(conflict.remoteScore), \(time(conflict.remoteChanged))")
+        return lastChanged >= conflict.remoteChanged ? [local, remote] : [remote, local]
     }
 
     /// Settles a conflict on both devices.
@@ -203,6 +224,7 @@ extension GameState {
         totalPoints = payload["totalPoints"] as? Int ?? totalPoints
         halftimeReached = payload["halftimeReached"] as? Bool ?? halftimeReached
         edits = payload["edits"] as? [String: Int] ?? [:]
+        lastChanged = Self.date(payload["lastChanged"]) ?? Date()
         history = (payload["history"] as? [[Int]] ?? []).compactMap { GameStateSnapshot(packed: $0) }
         gameStartDate = startDate
         gameStarted = true
@@ -258,14 +280,11 @@ private struct SyncConflictAlert: ViewModifier {
                 }
             }
             .alert("Which score is right?", isPresented: $isShowing, presenting: gameState.syncConflict) { conflict in
-                Button("\(GameState.thisDeviceName): \(gameState.scoreA)–\(gameState.scoreB)") {
-                    gameState.resolveConflict(keepingLocal: true)
-                }
-                Button("\(GameState.otherDeviceName): \(conflict.remoteScore)") {
-                    gameState.resolveConflict(keepingLocal: false)
+                ForEach(gameState.conflictChoices(conflict)) { choice in
+                    Button(choice.label) { gameState.resolveConflict(keepingLocal: choice.isLocal) }
                 }
             } message: { _ in
-                Text("Both devices kept score while they were apart.")
+                Text("You scored on both while apart. Newest first.")
             }
     }
 }

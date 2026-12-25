@@ -107,6 +107,20 @@ final class GameStateSyncTests: XCTestCase {
         }
     }
 
+    func testTheNewerScoreIsOfferedFirstOnBothDevices() throws {
+        let (phone, watch) = pair()
+        phone.score(team: "a")
+        watch.score(team: "b")
+        phone.lastChanged = Date(timeIntervalSinceNow: -300)
+        reconnect(phone, watch)
+
+        let onPhone = phone.conflictChoices(try XCTUnwrap(phone.syncConflict))
+        let onWatch = watch.conflictChoices(try XCTUnwrap(watch.syncConflict))
+        XCTAssertEqual(onPhone.map(\.isLocal), [false, true])
+        XCTAssertEqual(onWatch.map(\.isLocal), [true, false])
+        XCTAssertTrue(onPhone[1].label.contains(phone.lastChanged.formatted(date: .omitted, time: .shortened)))
+    }
+
     func testAConflictIsAnsweredOnlyOnce() {
         let (phone, watch) = pair()
         phone.score(team: "a")

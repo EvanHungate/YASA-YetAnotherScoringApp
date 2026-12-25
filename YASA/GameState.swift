@@ -69,6 +69,7 @@ struct SavedGameState: Codable {
     let gameStartDate: Date?
     let paletteIndex: Int?
     let edits: [String: Int]?
+    let lastChanged: Date?
     let history: [GameStateSnapshot]?
     let timestamp: Date
 }
@@ -121,6 +122,8 @@ class GameState: ObservableObject {
     var device = GameState.thisDevice
     /// How many changes to this game were made on each device, by device name. See GameSync.
     var edits: [String: Int] = [:]
+    /// When the game was last changed, on whichever device changed it.
+    var lastChanged = Date()
     /// Set while the person needs to choose between this score and the other device's.
     @Published var syncConflict: SyncConflict?
 
@@ -610,6 +613,7 @@ class GameState: ObservableObject {
             gameStartDate: gameStartDate,
             paletteIndex: paletteIndex,
             edits: edits,
+            lastChanged: lastChanged,
             history: history,
             timestamp: Date()
         )
@@ -656,6 +660,7 @@ class GameState: ObservableObject {
         // They were all played in the first pair.
         paletteIndex = savedState.paletteIndex ?? 0
         edits = savedState.edits ?? [:]
+        lastChanged = savedState.lastChanged ?? savedState.timestamp
         history = savedState.history ?? []
         finishedAt = nil
         gameStarted = true
