@@ -95,6 +95,9 @@ class GameState: ObservableObject {
     @Published var gameStartDate: Date = Date()
     @Published var finishedAt: Date?
 
+    /// The finish that was undone here, so the other device knows to reopen the game too.
+    private var undoneFinish: Date?
+
     // Transient break-celebration triggers (incremented to retrigger the animation view)
     @Published var breakTriggerA: Int = 0
     @Published var breakTriggerB: Int = 0
@@ -385,6 +388,7 @@ class GameState: ObservableObject {
         showHalftimeModal = false
         showWinnerModal = false
         winningTeam = ""
+        undoneFinish = finishedAt ?? undoneFinish
         finishedAt = nil
 
         saveState()
@@ -457,7 +461,7 @@ class GameState: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.lastEndedGameKey) }
     }
 
-    private func isSameGame(_ first: Date?, _ second: Date?) -> Bool {
+    private func isSameMoment(_ first: Date?, _ second: Date?) -> Bool {
         guard let first, let second else { return false }
         return abs(first.timeIntervalSince(second)) < 0.01
     }
@@ -471,6 +475,8 @@ class GameState: ObservableObject {
         ]
         if let finishedAt {
             payload["finishedAt"] = finishedAt.timeIntervalSince1970
+        } else if let undoneFinish {
+            payload["undoneFinish"] = undoneFinish.timeIntervalSince1970
         }
         return payload
     }
@@ -478,7 +484,7 @@ class GameState: ObservableObject {
     /// Whether an update is for a game that has already been reset.
     func isUpdateForEndedGame(_ payload: [String: Any]) -> Bool {
         guard payload["gameStarted"] as? Bool == true else { return false }
-        return isSameGame(Self.date(payload["gameStartDate"]), lastEndedGame)
+        return isSameMoment(Self.date(payload["gameStartDate"]), lastEndedGame)
     }
 
     /// Whether an update from the other device should replace the state on this one.
@@ -488,11 +494,12 @@ class GameState: ObservableObject {
         guard payload["gameStarted"] as? Bool == true else { return !gameStarted }
         if isUpdateForEndedGame(payload) { return false }
 
-        // Once finished, a late in-progress update must not reopen the same game.
+        // Once finished, a late in-progress update must not reopen the same game,
+        // unless the finish itself was undone on the other device.
         let finishedHere = gameStarted && finishedAt != nil
         if finishedHere && payload["finishedAt"] == nil
-            && isSameGame(Self.date(payload["gameStartDate"]), gameStartDate) {
-            return false
+            && isSameMoment(Self.date(payload["gameStartDate"]), gameStartDate) {
+            return isSameMoment(Self.date(payload["undoneFinish"]), finishedAt)
         }
         return true
     }
@@ -501,7 +508,7 @@ class GameState: ObservableObject {
     func applyRemoteTiming(_ payload: [String: Any]) {
         guard gameStarted else { return }
         if let startDate = Self.date(payload["gameStartDate"]) {
-            if !isSameGame(startDate, gameStartDate) {
+            if !isSameMoment(startDate, gameStartDate) {
                 // Halftime and undo history belong to the previous game.
                 showHalftimeModal = false
                 history = []
@@ -525,10 +532,10 @@ class GameState: ObservableObject {
     /// Ends the game that was reset on the other device. A different game here is left alone.
     func applyRemoteReset(gameStartDate endedGame: Date) {
         if gameStarted {
-            guard isSameGame(endedGame, gameStartDate) else { return }
+            guard isSameMoment(endedGame, gameStartDate) else { return }
             clearGame()
         } else {
-            if isSameGame(endedGame, Self.savedGame()?.gameStartDate) {
+            if isSameMoment(endedGame, Self.savedGame()?.gameStartDate) {
                 clearSavedState()
             }
             lastEndedGame = endedGame

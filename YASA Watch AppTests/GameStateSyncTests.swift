@@ -50,6 +50,26 @@ final class GameStateSyncTests: XCTestCase {
         XCTAssertFalse(game.shouldApplyUpdate(payload(for: game)))
     }
 
+    func testUndoingTheWinningPointReopensTheGameOnTheOtherDevice() {
+        let scorer = startedGame()
+        scorer.targetPoints = 2
+        scorer.score(team: "a")
+        scorer.continueFromHalftime()
+        scorer.score(team: "a")
+        let finish = scorer.timingPayload().merging(["gameStarted": true]) { $1 }
+
+        let other = startedGame()
+        other.applyRemoteTiming(finish)
+        XCTAssertTrue(other.showWinnerModal)
+
+        scorer.undo()
+        let undone = scorer.timingPayload().merging(["gameStarted": true]) { $1 }
+        XCTAssertTrue(other.shouldApplyUpdate(undone))
+        other.applyRemoteTiming(undone)
+        XCTAssertFalse(other.showWinnerModal)
+        XCTAssertNil(other.finishedAt)
+    }
+
     func testRemoteResetReturnsToSetup() {
         let game = startedGame()
         game.score(team: "a")
