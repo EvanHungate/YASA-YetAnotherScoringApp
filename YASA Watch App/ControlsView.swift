@@ -13,18 +13,10 @@ struct ControlsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                Text("Controls")
-                    .font(YASAFont.display(15))
-                    .foregroundColor(.white)
-                    .padding(.top, 2)
-
+            VStack(spacing: 10) {
                 VStack(spacing: 6) {
                     HStack {
                         scoreColumn(name: gameState.teamAName, score: gameState.scoreA, breaks: gameState.breaksA)
-                        Text(":")
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
-                            .foregroundColor(YASAColor.textMuted)
                         scoreColumn(name: gameState.teamBName, score: gameState.scoreB, breaks: gameState.breaksB)
                     }
                 }
@@ -33,17 +25,15 @@ struct ControlsView: View {
                 .background(YASAColor.cardFill)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                Rectangle().fill(YASAColor.divider).frame(height: 1)
-
                 VStack(spacing: 8) {
                     Button {
                         gameState.undo()
                     } label: {
                         Text("↺ Undo Point")
-                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                            .font(.system(size: 17, weight: .heavy, design: .rounded))
                             .foregroundColor(gameState.canUndo() ? .white : YASAColor.disabled)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
+                            .padding(.vertical, 11)
                     }
                     .buttonStyle(ChunkyCapsuleButtonStyle(fill: Color(white: 0.114), lip: .black))
                     .disabled(!gameState.canUndo())
@@ -52,10 +42,10 @@ struct ControlsView: View {
                         gameState.finishGame()
                     } label: {
                         Text("Finish Game")
-                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                            .font(.system(size: 17, weight: .heavy, design: .rounded))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
+                            .padding(.vertical, 11)
                     }
                     .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.primary, lip: YASAColor.primaryLip))
 
@@ -63,16 +53,16 @@ struct ControlsView: View {
                         showResetConfirmation = true
                     } label: {
                         Text("Reset Game")
-                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                            .font(.system(size: 17, weight: .heavy, design: .rounded))
                             .foregroundColor(.black)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
+                            .padding(.vertical, 11)
                     }
-                    .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.teamB, lip: YASAColor.teamBLip))
+                    .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.destructive, lip: YASAColor.destructiveLip))
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.bottom, 14)
         }
         .background(YASAColor.screenBlack)
         .alert("Reset Game?", isPresented: $showResetConfirmation) {
@@ -88,14 +78,15 @@ struct ControlsView: View {
     private func scoreColumn(name: String, score: Int, breaks: Int) -> some View {
         VStack(spacing: 2) {
             Text(name)
-                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .font(.system(size: 14, weight: .bold, design: .rounded))
                 .foregroundColor(YASAColor.textDim)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Text("\(score)")
-                .font(YASAFont.display(26))
+                .font(YASAFont.display(34))
                 .foregroundColor(.white)
-            Text("\(breaks) brk")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
+            Text("\(breaks) break\(breaks == 1 ? "" : "s")")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundColor(YASAColor.textMuted)
         }
         .frame(maxWidth: .infinity)
