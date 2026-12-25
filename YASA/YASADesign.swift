@@ -107,7 +107,8 @@ struct BreakCelebrationView: View {
     @State private var flashOpacity: Double = 0
     @State private var badgeScale: CGFloat = 1.8
     @State private var badgeOpacity: Double = 0
-    @State private var shardProgress: CGFloat = 0
+    // 1 is fully flown out and invisible, so nothing shows until the first break.
+    @State private var shardProgress: CGFloat = 1
     @State private var shakeOffset: CGFloat = 0
 
     private var shardCount: Int { big ? 12 : 8 }

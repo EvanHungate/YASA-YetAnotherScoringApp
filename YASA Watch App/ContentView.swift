@@ -42,6 +42,10 @@ struct ContentView: View {
                 showResumeAlert = true
             }
         }
+        .onChange(of: gameState.gameStarted) { _, isStarted in
+            // A game that arrives from the other device replaces the one we offered to resume.
+            if isStarted { showResumeAlert = false }
+        }
         .alert("Resume Game?", isPresented: $showResumeAlert) {
             Button("Resume") {
                 _ = gameState.loadSavedState()
