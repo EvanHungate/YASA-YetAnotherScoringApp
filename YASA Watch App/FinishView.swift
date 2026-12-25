@@ -16,8 +16,8 @@ struct FinishView: View {
 
     private var aWon: Bool { gameState.winningTeam == "a" }
     private var winnerName: String { aWon ? gameState.teamAName : gameState.teamBName }
-    private var winColor: Color { aWon ? YASAColor.teamA : YASAColor.teamB }
-    private var winLip: Color { aWon ? YASAColor.teamALip : YASAColor.teamBLip }
+    private var winColor: Color { aWon ? gameState.palette.teamA : gameState.palette.teamB }
+    private var winLip: Color { aWon ? gameState.palette.teamALip : gameState.palette.teamBLip }
 
     var body: some View {
         ScrollView {

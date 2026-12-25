@@ -8,10 +8,8 @@
 import SwiftUI
 
 enum YASAColor {
-    static let teamA = Color(red: 1.00, green: 0.769, blue: 0.0)        // #FFC400
-    static let teamALip = Color(red: 0.824, green: 0.624, blue: 0.0)    // #D29F00
-    static let teamB = Color(red: 1.00, green: 0.231, blue: 0.361)      // #FF3B5C
-    static let teamBLip = Color(red: 0.820, green: 0.122, blue: 0.243)  // #D11F3E
+    static let destructive = Color(red: 1.00, green: 0.231, blue: 0.361) // #FF3B5C
+    static let destructiveLip = Color(red: 0.820, green: 0.122, blue: 0.243) // #D11F3E
     static let primary = Color(red: 0.184, green: 0.420, blue: 1.0)     // #2F6BFF
     static let primaryLip = Color(red: 0.118, green: 0.286, blue: 0.753) // #1E49C0
     static let connectionDot = Color(red: 0.204, green: 0.827, blue: 0.604) // #34D39A

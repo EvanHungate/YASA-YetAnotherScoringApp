@@ -52,6 +52,7 @@ struct SavedGameState: Codable {
     // Optional so games saved by earlier versions still load.
     let halftimePending: Bool?
     let gameStartDate: Date?
+    let paletteIndex: Int?
     let timestamp: Date
 }
 
@@ -59,6 +60,10 @@ class GameState: ObservableObject {
     // Team configuration
     @Published var teamAName: String = "Team"
     @Published var teamBName: String = "Opposition"
+
+    /// Position in `TeamPalette.all` of this game's colors. Setup already shows the next game's.
+    @Published private(set) var paletteIndex: Int = GameState.nextPaletteIndex()
+    var palette: TeamPalette { TeamPalette.at(paletteIndex) }
 
     // Scores and breaks
     @Published var scoreA: Int = 0
@@ -157,6 +162,7 @@ class GameState: ObservableObject {
         finishedAt = nil
 
         gameStarted = true
+        rememberPalette()
 
         // Save initial game state
         saveState()
@@ -427,6 +433,7 @@ class GameState: ObservableObject {
         showWinnerModal = false
         winningTeam = ""
         finishedAt = nil
+        paletteIndex = Self.nextPaletteIndex()
 
         clearSavedState()
     }
@@ -466,12 +473,13 @@ class GameState: ObservableObject {
         return abs(first.timeIntervalSince(second)) < 0.01
     }
 
-    /// Start time and result, added to each update so both devices show the same
-    /// game time and finish screen.
+    /// Start time, result and colors, added to each update so both devices show the same
+    /// game time, finish screen and team colors.
     func timingPayload() -> [String: Any] {
         var payload: [String: Any] = [
             "gameStartDate": gameStartDate.timeIntervalSince1970,
-            "winningTeam": winningTeam
+            "winningTeam": winningTeam,
+            "paletteIndex": paletteIndex
         ]
         if let finishedAt {
             payload["finishedAt"] = finishedAt.timeIntervalSince1970
@@ -504,7 +512,7 @@ class GameState: ObservableObject {
         return true
     }
 
-    /// Applies the start time and result, then saves. Call after the other fields are updated.
+    /// Applies the start time, result and colors, then saves. Call after the other fields are updated.
     func applyRemoteTiming(_ payload: [String: Any]) {
         guard gameStarted else { return }
         if let startDate = Self.date(payload["gameStartDate"]) {
@@ -514,6 +522,10 @@ class GameState: ObservableObject {
                 history = []
             }
             gameStartDate = startDate
+        }
+        if let remotePalette = payload["paletteIndex"] as? Int {
+            paletteIndex = remotePalette
+            rememberPalette()
         }
         if let remoteFinish = Self.date(payload["finishedAt"]) {
             winningTeam = payload["winningTeam"] as? String ?? (scoreA >= scoreB ? "a" : "b")
@@ -551,9 +563,22 @@ class GameState: ObservableObject {
             .flatMap { try? JSONDecoder().decode(SavedGameState.self, from: $0) }
     }
 
+    // MARK: - Team colors
+
+    /// The pair after the last one played on either device.
+    private static func nextPaletteIndex() -> Int {
+        guard let last = UserDefaults.standard.object(forKey: lastPaletteKey) as? Int else { return 0 }
+        return TeamPalette.index(after: last)
+    }
+
+    private func rememberPalette() {
+        UserDefaults.standard.set(paletteIndex, forKey: Self.lastPaletteKey)
+    }
+
     // MARK: - Persistence Functions
 
     private static let savedGameKey = "savedGameState"
+    private static let lastPaletteKey = "lastPaletteIndex"
     private static let lastEndedGameKey = "lastEndedGameStartDate"
     private static let teamNamesKey = "teamNames"
     
@@ -600,6 +625,7 @@ class GameState: ObservableObject {
             halftimeReached: halftimeReached,
             halftimePending: showHalftimeModal,
             gameStartDate: gameStartDate,
+            paletteIndex: paletteIndex,
             timestamp: Date()
         )
 
@@ -642,6 +668,8 @@ class GameState: ObservableObject {
         showHalftimeModal = savedState.halftimePending ?? false
         // Earlier versions didn't save the start time; the last save is the closest we have.
         gameStartDate = savedState.gameStartDate ?? savedState.timestamp
+        // They were all played in the first pair.
+        paletteIndex = savedState.paletteIndex ?? 0
         finishedAt = nil
         gameStarted = true
 

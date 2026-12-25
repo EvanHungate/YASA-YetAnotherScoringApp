@@ -58,7 +58,7 @@ struct ControlsView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
                     }
-                    .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.teamB, lip: YASAColor.teamBLip))
+                    .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.destructive, lip: YASAColor.destructiveLip))
                 }
             }
             .padding(.horizontal, 8)

@@ -37,8 +37,8 @@ struct SetupView: View {
 
                 sectionHeader("TEAMS")
                 VStack(spacing: 11) {
-                    teamNameRow(dot: YASAColor.teamA, text: $gameState.teamAName, placeholder: "Team A")
-                    teamNameRow(dot: YASAColor.teamB, text: $gameState.teamBName, placeholder: "Team B")
+                    teamNameRow(dot: gameState.palette.teamA, text: $gameState.teamAName, placeholder: "Team A")
+                    teamNameRow(dot: gameState.palette.teamB, text: $gameState.teamBName, placeholder: "Team B")
                 }
 
                 sectionHeader("WHO PULLS FIRST?")
@@ -46,7 +46,7 @@ struct SetupView: View {
                     segmentButton(
                         title: gameState.teamAName.isEmpty ? "Team A" : gameState.teamAName,
                         isSelected: gameState.initialPuller == "a",
-                        selectedFill: YASAColor.teamA, selectedLip: YASAColor.teamALip
+                        selectedFill: gameState.palette.teamA, selectedLip: gameState.palette.teamALip
                     ) {
                         gameState.initialPuller = "a"
                         gameState.pullingTeam = "a"
@@ -54,7 +54,7 @@ struct SetupView: View {
                     segmentButton(
                         title: gameState.teamBName.isEmpty ? "Team B" : gameState.teamBName,
                         isSelected: gameState.initialPuller == "b",
-                        selectedFill: YASAColor.teamB, selectedLip: YASAColor.teamBLip
+                        selectedFill: gameState.palette.teamB, selectedLip: gameState.palette.teamBLip
                     ) {
                         gameState.initialPuller = "b"
                         gameState.pullingTeam = "b"

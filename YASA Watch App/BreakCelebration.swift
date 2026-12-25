@@ -2,62 +2,61 @@
 //  BreakCelebration.swift
 //  YASA Watch App
 //
-//  Full-screen celebration when a team scores while pulling. The phone and Watch each
-//  have a copy; keep the two in step.
+//  The scorecard cracks and falls away when a team scores while pulling. The phone and
+//  Watch each have a copy; keep the two in step.
 //
 
 import SwiftUI
 
-/// The scoring team's color bursts out of its block, "BREAK!" slams in with confetti,
-/// then the color opens up to show the game again. Taps pass straight through.
-/// Nothing is drawn, and nothing runs, between breaks.
-struct BreakCelebrationView: View {
+/// Sits on top of a team's block. On a break it shows the block as it was before the
+/// point, cracks it, and lets the pieces fall to uncover the new score underneath, with
+/// a little confetti. Taps pass straight through, and nothing is drawn between breaks.
+struct CardBreakView<Face: View>: View {
     let trigger: Int
-    let teamName: String
-    let color: Color
-    let lip: Color
-    let accent: Color
-    /// Where the burst starts: the middle of the scoring team's block.
-    let origin: UnitPoint
+    let cornerRadius: CGFloat
+    let confetti: [Color]
+    /// The block with the score it had before the break.
+    @ViewBuilder let face: Face
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var clock: FrameClock?
-    /// Drawn once ahead of time: outlining the text on every frame stalled the slam.
-    @State private var title: CGImage?
 
-    static let duration: TimeInterval = 1.5
+    private let duration: TimeInterval = 1.5
+    /// When the cracked card comes apart.
+    private let split: TimeInterval = 0.3
 
     var body: some View {
-        ZStack {
+        GeometryReader { proxy in
             if let clock {
+                let card = proxy.size
+                // Room for pieces to leave the card.
+                let margin = card.width * 0.3
                 TimelineView(.animation) { timeline in
                     let time = clock.advance(to: timeline.date)
-                    if reduceMotion {
-                        stillBadge.opacity(fade(at: time))
-                    } else {
-                        Canvas { context, size in
-                            draw(in: &context, size: size, time: time)
-                        }
+                    Canvas { context, _ in
+                        guard let old = context.resolveSymbol(id: 0) else { return }
+                        context.translateBy(x: margin, y: margin)
+                        draw(old, in: context, card: card, time: time)
+                    } symbols: {
+                        face.frame(width: card.width, height: card.height).tag(0)
                     }
                 }
+                .padding(-margin)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         #if os(watchOS)
         .sensoryFeedback(.success, trigger: trigger)
         #else
-        .sensoryFeedback(.impact(weight: .heavy), trigger: trigger)
+        .sensoryFeedback(.impact(weight: .medium), trigger: trigger)
         #endif
-        .onChange(of: teamName, initial: true) { _, _ in renderTitle() }
         .onChange(of: trigger) { _, _ in clock = FrameClock() }
         .task(id: clock.map(ObjectIdentifier.init)) {
             guard let clock else { return }
             // The limit covers frames stopping altogether, such as when the wrist drops.
-            let limit = Date().addingTimeInterval(Self.duration * 2)
-            while clock.elapsed < Self.duration && Date() < limit {
+            let limit = Date().addingTimeInterval(duration * 2)
+            while clock.elapsed < duration && Date() < limit {
                 try? await Task.sleep(for: .milliseconds(30))
                 if Task.isCancelled { return }
             }
@@ -65,130 +64,98 @@ struct BreakCelebrationView: View {
         }
     }
 
-    // MARK: - Reduce Motion
-
-    private var stillBadge: some View {
-        Text("BREAK!")
-            .font(.system(size: 40, weight: .black).width(.condensed))
-            .foregroundColor(.black)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 14).fill(color))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.black, lineWidth: 4))
-    }
-
-    private func fade(at time: TimeInterval) -> Double {
-        min(ramp(time, 0, 0.2), 1 - ramp(time, 1.1, 1.4))
-    }
-
     // MARK: - Drawing
 
-    private static let impact: TimeInterval = 0.26
-    private static let exit: TimeInterval = 1.08
+    private func draw(_ old: GraphicsContext.ResolvedSymbol, in context: GraphicsContext, card: CGSize, time: TimeInterval) {
+        let bounds = CGRect(origin: .zero, size: card)
+        if reduceMotion {
+            var fading = context
+            fading.opacity = 1 - ramp(time, 0, 0.4)
+            fading.draw(old, in: bounds)
+            return
+        }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, time: TimeInterval) {
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let burst = CGPoint(x: size.width * origin.x, y: size.height * origin.y)
-        let reach = hypot(size.width, size.height) * 1.05
-
-        // Color floods out from the block, then a hole opens from the middle.
-        let flood = reach * easeOut(ramp(time, 0, 0.24))
-        let hole = reach * easeIn(ramp(time, Self.exit, Self.duration - 0.04))
-        var mask = Path()
-        mask.addEllipse(in: square(at: burst, radius: flood))
-        if hole > 0 { mask.addEllipse(in: square(at: center, radius: hole)) }
-
-        var backdrop = context
-        backdrop.clip(to: mask, style: FillStyle(eoFill: true))
-        backdrop.fill(Path(CGRect(origin: .zero, size: size)), with: .color(color))
-        backdrop.fill(rays(center: center, radius: reach, turn: time * 0.7), with: .color(lip))
-
-        let sinceImpact = time - Self.impact
-        guard sinceImpact > -0.16 else { return }
-
-        // Shockwaves from the slam.
-        for delay in [0.0, 0.1] {
-            let wave = ramp(sinceImpact, delay, delay + 0.45)
-            if wave > 0 && wave < 1 {
-                context.stroke(
-                    Path(ellipseIn: square(at: center, radius: reach * 0.6 * easeOut(wave))),
-                    with: .color(.white.opacity(1 - wave)),
-                    lineWidth: size.width * 0.07 * (1 - wave))
+        let cracks = Cracks(card: card, seed: trigger)
+        if time < split {
+            // The hit: a small shake while the cracks run out to the edges.
+            var shaken = context
+            shaken.translateBy(x: card.width * 0.02 * exp(-9 * time) * sin(time * 55), y: 0)
+            shaken.draw(old, in: bounds)
+            shaken.clip(to: Path(roundedRect: bounds, cornerRadius: cornerRadius))
+            let grown = hypot(card.width, card.height) * easeOut(ramp(time, 0, 0.18))
+            shaken.clip(to: Path(ellipseIn: CGRect(
+                x: cracks.center.x - grown, y: cracks.center.y - grown, width: grown * 2, height: grown * 2)))
+            shaken.stroke(
+                cracks.lines,
+                with: .color(.black.opacity(0.75 * ramp(time, 0, 0.05))),
+                style: StrokeStyle(lineWidth: max(1.5, card.width * 0.012), lineCap: .round, lineJoin: .round))
+        } else {
+            for (index, shard) in cracks.shards.enumerated() {
+                drawShard(shard, index: index, old: old, in: context, card: card, time: time - split)
             }
         }
 
-        drawConfetti(in: context, size: size, center: center, time: sinceImpact)
-        drawTitle(in: context, size: size, center: center, time: sinceImpact)
+        // A soft ring spreads from where the card was hit.
+        let ring = ramp(time, 0, 0.45)
+        if ring < 1 {
+            let radius = card.width * 0.62 * easeOut(ring)
+            context.stroke(
+                Path(ellipseIn: CGRect(
+                    x: cracks.center.x - radius, y: cracks.center.y - radius,
+                    width: radius * 2, height: radius * 2)),
+                with: .color(.white.opacity(0.7 * (1 - ring))),
+                lineWidth: card.width * 0.05 * (1 - ring))
+        }
+
+        drawConfetti(in: context, card: card, from: cracks.center, time: time - split)
     }
 
-    private func drawConfetti(in context: GraphicsContext, size: CGSize, center: CGPoint, time: TimeInterval) {
+    private func drawShard(
+        _ shard: Cracks.Shard, index: Int, old: GraphicsContext.ResolvedSymbol,
+        in context: GraphicsContext, card: CGSize, time: TimeInterval
+    ) {
+        // Pieces near the hit go first.
+        let own = max(0, time - (shard.isOuter ? 0.1 : 0) - 0.08 * noise(index, 11))
+        let fade = 1 - ramp(own, 0.28, 0.6)
+        guard fade > 0 else { return }
+
+        let push = card.width * 0.22 * easeOut(ramp(own, 0, 0.8))
+        var piece = context
+        piece.opacity = fade
+        piece.translateBy(
+            x: shard.center.x + shard.direction.dx * push,
+            y: shard.center.y + shard.direction.dy * push + card.width * 0.75 * own * own)
+        piece.rotate(by: .degrees((noise(index, 12) - 0.5) * 70 * own))
+        let scale = 1 - 0.15 * ramp(own, 0, 0.8)
+        piece.scaleBy(x: scale, y: scale)
+        piece.translateBy(x: -shard.center.x, y: -shard.center.y)
+        // Pieces are cut past the card's edge, so trim them to its shape too.
+        piece.clip(to: Path(roundedRect: CGRect(origin: .zero, size: card), cornerRadius: cornerRadius))
+        piece.clip(to: shard.path)
+        piece.draw(old, in: CGRect(origin: .zero, size: card))
+        // Shade and outline the pieces so they stand out from the new card behind them.
+        piece.fill(shard.path, with: .color(.black.opacity(0.28 * ramp(own, 0, 0.12))))
+        piece.stroke(shard.path, with: .color(.black.opacity(0.75)), lineWidth: max(1.5, card.width * 0.014))
+    }
+
+    private func drawConfetti(in context: GraphicsContext, card: CGSize, from center: CGPoint, time: TimeInterval) {
         guard time > 0 else { return }
-        let palette: [Color] = [.black, .white, accent]
-        let opacity = 1 - ramp(time, 0.85, 1.15)
-        for i in 0..<34 {
-            let angle = Double(i) / 34 * 2 * .pi + noise(i, 1) * 0.4
-            let speed = size.width * (0.9 + 1.5 * noise(i, 2))
-            // Fast at first, slowed by drag, then pulled down.
-            let travel = speed * (1 - exp(-3.2 * time)) / 3.2 * 1.9
+        let fade = 1 - ramp(time, 0.75, 1.2)
+        for index in 0..<22 {
+            // Tossed up and out, then drifting down.
+            let angle = -.pi / 2 + (noise(index, 1) - 0.5) * 2.9
+            let reach = card.width * (0.4 + 0.55 * noise(index, 2)) * (1 - exp(-5 * time))
             var piece = context
-            piece.opacity = opacity
+            piece.opacity = fade
             piece.translateBy(
-                x: center.x + cos(angle) * travel,
-                y: center.y + sin(angle) * travel + size.width * 0.75 * time * time)
-            piece.rotate(by: .radians(noise(i, 3) * 6 + time * (noise(i, 4) - 0.5) * 22))
-            let side = size.width * (0.03 + 0.035 * noise(i, 5))
+                x: center.x + cos(angle) * reach,
+                y: center.y + sin(angle) * reach + card.width * 0.42 * time * time)
+            piece.rotate(by: .radians(noise(index, 3) * 6 + (noise(index, 4) - 0.5) * 9 * time))
+            let side = card.width * (0.05 + 0.035 * noise(index, 5))
             piece.fill(
-                Path(CGRect(x: -side / 2, y: -side / 2, width: side, height: side * (0.5 + 0.5 * noise(i, 6)))),
-                with: .color(palette[i % palette.count]))
+                Path(CGRect(x: -side / 2, y: -side / 2, width: side, height: side * (0.45 + 0.5 * noise(index, 6)))),
+                with: .color(confetti[index % confetti.count]))
         }
-    }
-
-    private func drawTitle(in context: GraphicsContext, size: CGSize, center: CGPoint, time: TimeInterval) {
-        guard let titleImage = self.title else { return }
-        // Drops in from oversized, squashes on impact and wobbles to rest.
-        let drop = ramp(time, -0.16, 0)
-        let wobble = time > 0 ? exp(-7 * time) * cos(time * 32) : 0
-        let leave = easeIn(ramp(time, Self.exit - Self.impact, Self.exit - Self.impact + 0.22))
-        let scale = (3.4 - 2.4 * easeIn(drop)) * (1 - 0.16 * wobble) * (1 + 0.9 * leave)
-        let shake = time > 0 ? size.width * 0.035 * exp(-8 * time) * sin(time * 60) : 0
-
-        var title = context
-        title.opacity = drop * (1 - leave)
-        title.translateBy(x: center.x + shake, y: center.y)
-        title.rotate(by: .degrees(-8 + 5 * wobble))
-        title.scaleBy(x: scale, y: scale)
-
-        let width = size.width * 0.94
-        let height = width * CGFloat(titleImage.height) / CGFloat(titleImage.width)
-        title.draw(
-            Image(decorative: titleImage, scale: 1),
-            in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
-    }
-
-    private func renderTitle() {
-        let renderer = ImageRenderer(content: BreakTitle(teamName: teamName))
-        renderer.scale = 3
-        title = renderer.cgImage
-    }
-
-    private func rays(center: CGPoint, radius: CGFloat, turn: Double) -> Path {
-        var path = Path()
-        let count = 12
-        for i in 0..<count {
-            let from = Double(i) / Double(count) * 2 * .pi + turn
-            let to = from + .pi / Double(count)
-            path.move(to: center)
-            path.addLine(to: CGPoint(x: center.x + cos(from) * radius, y: center.y + sin(from) * radius))
-            path.addLine(to: CGPoint(x: center.x + cos(to) * radius, y: center.y + sin(to) * radius))
-            path.closeSubpath()
-        }
-        return path
-    }
-
-    // MARK: - Timing helpers
-
-    private func square(at point: CGPoint, radius: CGFloat) -> CGRect {
-        CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
     }
 
     /// 0 before `from`, 1 after `to`, linear in between.
@@ -197,16 +164,75 @@ struct BreakCelebrationView: View {
     }
 
     private func easeOut(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
-    private func easeIn(_ x: Double) -> Double { x * x * x }
+}
 
-    /// Repeatable 0..<1 value, so each piece of confetti keeps its path between frames.
-    private func noise(_ index: Int, _ salt: Int) -> Double {
-        let value = sin(Double(index) * 12.9898 + Double(salt) * 78.233) * 43758.5453
-        return value - value.rounded(.down)
+/// Splits a card into pieces around a point near its middle.
+private struct Cracks {
+    struct Shard {
+        let path: Path
+        let center: CGPoint
+        let direction: CGVector
+        let isOuter: Bool
+    }
+
+    let center: CGPoint
+    private(set) var lines = Path()
+    private(set) var shards: [Shard] = []
+
+    init(card: CGSize, seed: Int) {
+        let hit = CGPoint(
+            x: card.width * (0.42 + 0.16 * noise(seed, 21)),
+            y: card.height * (0.44 + 0.12 * noise(seed, 22)))
+        center = hit
+
+        // Each crack runs from the hit through a kink, then past the edge.
+        let count = 8
+        let far = hypot(card.width, card.height)
+        var kinks: [CGPoint] = []
+        var ends: [CGPoint] = []
+        for i in 0..<count {
+            let angle = (Double(i) + 0.55 * noise(i + seed * 31, 23)) / Double(count) * 2 * .pi
+            let bend = angle + (noise(i + seed * 31, 24) - 0.5) * 0.45
+            let near = 0.24 + 0.1 * noise(i + seed * 31, 25)
+            let kink = CGPoint(x: hit.x + cos(angle) * card.width * near, y: hit.y + sin(angle) * card.width * near)
+            kinks.append(kink)
+            ends.append(CGPoint(x: kink.x + cos(bend) * far, y: kink.y + sin(bend) * far))
+        }
+        for i in 0..<count {
+            let next = (i + 1) % count
+            lines.move(to: hit)
+            lines.addLine(to: kinks[i])
+            lines.addLine(to: ends[i])
+            lines.move(to: kinks[i])
+            lines.addLine(to: kinks[next])
+
+            add([hit, kinks[i], kinks[next]], isOuter: false, card: card)
+            add([kinks[i], ends[i], ends[next], kinks[next]], isOuter: true, card: card)
+        }
+    }
+
+    private mutating func add(_ points: [CGPoint], isOuter: Bool, card: CGSize) {
+        var path = Path()
+        path.addLines(points)
+        path.closeSubpath()
+        // Turn each piece about the part of it that's on the card.
+        let visible = path.boundingRect.intersection(CGRect(origin: .zero, size: card))
+        let middle = visible.isNull ? points[0] : CGPoint(x: visible.midX, y: visible.midY)
+        let away = CGVector(dx: middle.x - center.x, dy: middle.y - center.y)
+        let length = max(1, hypot(away.dx, away.dy))
+        shards.append(Shard(
+            path: path, center: middle,
+            direction: CGVector(dx: away.dx / length, dy: away.dy / length), isOuter: isOuter))
     }
 }
 
-/// Animation time that waits out a slow frame instead of skipping past the slam.
+/// Repeatable 0..<1 value, so each piece keeps its path between frames.
+private func noise(_ index: Int, _ salt: Int) -> Double {
+    let value = sin(Double(index) * 12.9898 + Double(salt) * 78.233) * 43758.5453
+    return value - value.rounded(.down)
+}
+
+/// Animation time that waits out a slow frame instead of skipping ahead.
 private final class FrameClock {
     private(set) var elapsed: TimeInterval = 0
     private var last: Date?
@@ -215,43 +241,5 @@ private final class FrameClock {
         if let last { elapsed += min(max(0, date.timeIntervalSince(last)), 1.0 / 24) }
         last = date
         return elapsed
-    }
-}
-
-/// "BREAK!" with a solid outline and drop edge, over the team's name on a black tag.
-private struct BreakTitle: View {
-    let teamName: String
-
-    var body: some View {
-        VStack(spacing: 2) {
-            ZStack {
-                ForEach(0..<16, id: \.self) { step in
-                    let around = Double(step) / 16 * 2 * .pi
-                    word(.black).offset(x: cos(around) * 6, y: sin(around) * 6)
-                }
-                ForEach(1..<7, id: \.self) { step in
-                    word(.black).offset(y: CGFloat(step) * 2 + 4)
-                }
-                word(.white)
-            }
-            Text(teamName.uppercased())
-                .font(.system(size: 32, weight: .heavy, design: .rounded))
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: 300)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 12).fill(.black))
-        }
-        .padding(16)
-    }
-
-    private func word(_ color: Color) -> some View {
-        Text("BREAK!")
-            .font(.system(size: 100, weight: .black).width(.condensed))
-            .foregroundColor(color)
-            .fixedSize()
     }
 }

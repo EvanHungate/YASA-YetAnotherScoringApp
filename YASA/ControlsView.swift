@@ -37,17 +37,17 @@ struct ControlsView: View {
                     }
                     VStack(spacing: 0) {
                         subheader("SCORE")
-                        adjustRow(dot: YASAColor.teamA, name: gameState.teamAName, value: gameState.scoreA,
+                        adjustRow(dot: gameState.palette.teamA, name: gameState.teamAName, value: gameState.scoreA,
                                   dec: { gameState.adjustScore(team: "a", delta: -1) },
                                   inc: { gameState.adjustScore(team: "a", delta: 1) })
-                        adjustRow(dot: YASAColor.teamB, name: gameState.teamBName, value: gameState.scoreB,
+                        adjustRow(dot: gameState.palette.teamB, name: gameState.teamBName, value: gameState.scoreB,
                                   dec: { gameState.adjustScore(team: "b", delta: -1) },
                                   inc: { gameState.adjustScore(team: "b", delta: 1) }, divider: true)
                         subheader("BREAKS")
-                        adjustRow(dot: YASAColor.teamA, name: gameState.teamAName, value: gameState.breaksA,
+                        adjustRow(dot: gameState.palette.teamA, name: gameState.teamAName, value: gameState.breaksA,
                                   dec: { gameState.adjustBreaks(team: "a", delta: -1) },
                                   inc: { gameState.adjustBreaks(team: "a", delta: 1) })
-                        adjustRow(dot: YASAColor.teamB, name: gameState.teamBName, value: gameState.breaksB,
+                        adjustRow(dot: gameState.palette.teamB, name: gameState.teamBName, value: gameState.breaksB,
                                   dec: { gameState.adjustBreaks(team: "b", delta: -1) },
                                   inc: { gameState.adjustBreaks(team: "b", delta: 1) })
                     }
@@ -60,11 +60,11 @@ struct ControlsView: View {
                     Text("PULLING NOW").font(.system(size: 12, weight: .bold, design: .rounded)).tracking(1.4).foregroundColor(YASAColor.textMuted)
                     HStack(spacing: 11) {
                         pullSegment(title: gameState.teamAName, isSelected: gameState.pullingTeam == "a",
-                                    fill: YASAColor.teamA, lip: YASAColor.teamALip) {
+                                    fill: gameState.palette.teamA, lip: gameState.palette.teamALip) {
                             gameState.setPullingOverride(team: "a")
                         }
                         pullSegment(title: gameState.teamBName, isSelected: gameState.pullingTeam == "b",
-                                    fill: YASAColor.teamB, lip: YASAColor.teamBLip) {
+                                    fill: gameState.palette.teamB, lip: gameState.palette.teamBLip) {
                             gameState.setPullingOverride(team: "b")
                         }
                     }
@@ -86,7 +86,7 @@ struct ControlsView: View {
                                     .padding(.vertical, 12)
                             }
                             .buttonStyle(FlatChipButtonStyle(
-                                fill: index == gameState.rotationIndex ? YASAColor.teamA : YASAColor.inactiveSegment
+                                fill: index == gameState.rotationIndex ? gameState.palette.teamA : YASAColor.inactiveSegment
                             ))
                         }
                     }
@@ -139,7 +139,7 @@ struct ControlsView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 15)
                     }
-                    .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.teamB, lip: YASAColor.teamBLip, radius: 15))
+                    .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.destructive, lip: YASAColor.destructiveLip, radius: 15))
                 }
                 .padding(.top, 2)
 

@@ -12,6 +12,8 @@ struct GameView: View {
     @Binding var showControls: Bool
     @ObservedObject private var connectivity = PhoneConnectivityManager.shared
 
+    @State private var frontTeam = "a"
+
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
@@ -31,7 +33,7 @@ struct GameView: View {
 
                 teamBlock(team: "a", name: gameState.teamAName, score: gameState.scoreA,
                           breaks: gameState.breaksA, isPulling: gameState.pullingTeam == "a",
-                          fill: YASAColor.teamA, lip: YASAColor.teamALip,
+                          fill: gameState.palette.teamA, lip: gameState.palette.teamALip,
                           showLineRoll: true)
                     .padding(.horizontal, 9)
                     .padding(.top, 6)
@@ -69,7 +71,7 @@ struct GameView: View {
 
                 teamBlock(team: "b", name: gameState.teamBName, score: gameState.scoreB,
                           breaks: gameState.breaksB, isPulling: gameState.pullingTeam == "b",
-                          fill: YASAColor.teamB, lip: YASAColor.teamBLip,
+                          fill: gameState.palette.teamB, lip: gameState.palette.teamBLip,
                           showLineRoll: false)
                     .padding(.horizontal, 9)
                     .padding(.bottom, 6)
@@ -79,14 +81,9 @@ struct GameView: View {
             if gameState.showHalftimeModal {
                 halftimeOverlay
             }
-
-            BreakCelebrationView(
-                trigger: gameState.breakTriggerA, teamName: gameState.teamAName,
-                color: YASAColor.teamA, lip: YASAColor.teamALip, accent: YASAColor.teamB, origin: UnitPoint(x: 0.5, y: 0.3))
-            BreakCelebrationView(
-                trigger: gameState.breakTriggerB, teamName: gameState.teamBName,
-                color: YASAColor.teamB, lip: YASAColor.teamBLip, accent: YASAColor.teamA, origin: UnitPoint(x: 0.5, y: 0.75))
         }
+        .onChange(of: gameState.breakTriggerA) { _, _ in frontTeam = "a" }
+        .onChange(of: gameState.breakTriggerB) { _, _ in frontTeam = "b" }
         .sheet(isPresented: $gameState.showWinnerModal) {
             FinishView(gameState: gameState)
                 .interactiveDismissDisabled(true)
@@ -95,7 +92,6 @@ struct GameView: View {
 
     // MARK: - Team block
 
-    @ViewBuilder
     private func teamBlock(
         team: String, name: String, score: Int, breaks: Int,
         isPulling: Bool, fill: Color, lip: Color, showLineRoll: Bool
@@ -103,63 +99,82 @@ struct GameView: View {
         Button {
             gameState.score(team: team)
         } label: {
-            GeometryReader { _ in
-                ZStack {
-                    VStack {
-                        HStack(alignment: .top) {
-                            Text(name)
-                                .font(.system(size: 19, weight: .heavy, design: .rounded))
-                                .foregroundColor(.black)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                            Spacer()
-                            Text(isPulling ? "PULLING" : "RECEIVING")
-                                .font(.system(size: 14, weight: .heavy, design: .rounded))
-                                .tracking(0.6)
-                                .foregroundColor(.black)
-                        }
-                        Spacer()
+            cardFace(name: name, score: score, breaks: breaks, isPulling: isPulling, fill: fill, lip: lip, showLineRoll: showLineRoll)
+                .shadow(color: .black.opacity(0.28), radius: 16, y: 7)
+                .overlay {
+                    CardBreakView(
+                        trigger: team == "a" ? gameState.breakTriggerA : gameState.breakTriggerB,
+                        cornerRadius: 22,
+                        confetti: [team == "a" ? gameState.palette.teamB : gameState.palette.teamA, .white, .black]
+                    ) {
+                        // A break is always one point, scored by the team that was pulling.
+                        cardFace(name: name, score: max(0, score - 1), breaks: max(0, breaks - 1), isPulling: true, fill: fill, lip: lip, showLineRoll: showLineRoll)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
-
-                    ScorePopText(value: score, size: 132, color: .black)
-
-                    VStack {
-                        Spacer()
-                        HStack {
-                            if showLineRoll && gameState.useLineRolling {
-                                VStack(alignment: .center, spacing: 6) {
-                                    lineRow(prefix: "O", numbers: gameState.currentOpenNumbers())
-                                    lineRow(prefix: "F", numbers: gameState.currentFmpNumbers())
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.bottom, 6)
-                            }
-                        }
-                        HStack {
-                            Text("\(breaks) BREAK\(breaks == 1 ? "" : "S")")
-                                .font(.system(size: 14, weight: .bold, design: .rounded))
-                                .tracking(0.6)
-                                .foregroundColor(.black.opacity(0.62))
-                            Spacer()
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 16)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: 22).fill(lip)
-                    RoundedRectangle(cornerRadius: 22).fill(fill).padding(.bottom, 9)
-                }
-            )
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.28), radius: 16, y: 7)
         }
         .buttonStyle(PressDownButtonStyle())
+        // Falling pieces pass in front of the other team's block.
+        .zIndex(frontTeam == team ? 1 : 0)
+    }
+
+    private func cardFace(
+        name: String, score: Int, breaks: Int, isPulling: Bool,
+        fill: Color, lip: Color, showLineRoll: Bool
+    ) -> some View {
+        GeometryReader { _ in
+            ZStack {
+                VStack {
+                    HStack(alignment: .top) {
+                        Text(name)
+                            .font(.system(size: 19, weight: .heavy, design: .rounded))
+                            .foregroundColor(.black)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        Spacer()
+                        Text(isPulling ? "PULLING" : "RECEIVING")
+                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .tracking(0.6)
+                            .foregroundColor(.black)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+
+                ScorePopText(value: score, size: 132, color: .black)
+
+                VStack {
+                    Spacer()
+                    HStack {
+                        if showLineRoll && gameState.useLineRolling {
+                            VStack(alignment: .center, spacing: 6) {
+                                lineRow(prefix: "O", numbers: gameState.currentOpenNumbers())
+                                lineRow(prefix: "F", numbers: gameState.currentFmpNumbers())
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 6)
+                        }
+                    }
+                    HStack {
+                        Text("\(breaks) BREAK\(breaks == 1 ? "" : "S")")
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .tracking(0.6)
+                            .foregroundColor(.black.opacity(0.62))
+                        Spacer()
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 22).fill(lip)
+                RoundedRectangle(cornerRadius: 22).fill(fill).padding(.bottom, 9)
+            }
+        )
+        .compositingGroup()
     }
 
     @ViewBuilder

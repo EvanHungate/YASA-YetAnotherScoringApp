@@ -18,15 +18,15 @@ struct SetupView: View {
                     .foregroundColor(.white)
                     .padding(.top, 2)
 
-                teamNameField(name: "Team A", text: $gameState.teamAName, dot: YASAColor.teamA)
-                teamNameField(name: "Team B", text: $gameState.teamBName, dot: YASAColor.teamB)
+                teamNameField(name: "Team A", text: $gameState.teamAName, dot: gameState.palette.teamA)
+                teamNameField(name: "Team B", text: $gameState.teamBName, dot: gameState.palette.teamB)
 
                 sectionLabel("WHO PULLS FIRST?")
                 HStack(spacing: 6) {
-                    segmentButton(title: gameState.teamAName, isSelected: gameState.initialPuller == "a", fill: YASAColor.teamA) {
+                    segmentButton(title: gameState.teamAName, isSelected: gameState.initialPuller == "a", fill: gameState.palette.teamA) {
                         gameState.initialPuller = "a"
                     }
-                    segmentButton(title: gameState.teamBName, isSelected: gameState.initialPuller == "b", fill: YASAColor.teamB) {
+                    segmentButton(title: gameState.teamBName, isSelected: gameState.initialPuller == "b", fill: gameState.palette.teamB) {
                         gameState.initialPuller = "b"
                     }
                 }
