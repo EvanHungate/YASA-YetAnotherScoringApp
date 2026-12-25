@@ -14,7 +14,6 @@ struct SyncConflict {
     /// The other device's update, applied if the person picks it.
     let update: [String: Any]
     let edits: [String: Int]
-    let localScore: String
     let remoteScore: String
 }
 
@@ -122,7 +121,6 @@ extension GameState {
         if let known = syncConflict?.edits, Self.includes(known, remoteEdits) { return .none }
         syncConflict = SyncConflict(
             update: payload, edits: remoteEdits,
-            localScore: "\(scoreA)–\(scoreB)",
             remoteScore: "\(payload["scoreA"] as? Int ?? 0)–\(payload["scoreB"] as? Int ?? 0)"
         )
         return .state
@@ -233,18 +231,41 @@ extension GameState {
 extension View {
     /// Only the alert on the visible screen can appear, so the finish sheet has its own.
     func syncConflictAlert(_ gameState: GameState, onFinishScreen: Bool = false) -> some View {
-        alert("Which score is right?", isPresented: Binding(
-            get: { gameState.syncConflict != nil && gameState.showWinnerModal == onFinishScreen },
-            set: { _ in }
-        ), presenting: gameState.syncConflict) { conflict in
-            Button("\(GameState.thisDeviceName): \(conflict.localScore)") {
-                gameState.resolveConflict(keepingLocal: true)
+        modifier(SyncConflictAlert(gameState: gameState, onFinishScreen: onFinishScreen))
+    }
+}
+
+private struct SyncConflictAlert: ViewModifier {
+    @ObservedObject var gameState: GameState
+    let onFinishScreen: Bool
+
+    @State private var isShowing = false
+
+    private var isNeeded: Bool {
+        gameState.syncConflict != nil && gameState.showWinnerModal == onFinishScreen
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: [isNeeded, isShowing]) {
+                if isNeeded && !isShowing {
+                    // The system drops an alert that arrives while another alert or sheet is
+                    // still closing, such as "Resume Game?" when the other device's game arrives.
+                    try? await Task.sleep(for: .seconds(1))
+                    if !Task.isCancelled { isShowing = true }
+                } else if !isNeeded && isShowing {
+                    isShowing = false
+                }
             }
-            Button("\(GameState.otherDeviceName): \(conflict.remoteScore)") {
-                gameState.resolveConflict(keepingLocal: false)
+            .alert("Which score is right?", isPresented: $isShowing, presenting: gameState.syncConflict) { conflict in
+                Button("\(GameState.thisDeviceName): \(gameState.scoreA)–\(gameState.scoreB)") {
+                    gameState.resolveConflict(keepingLocal: true)
+                }
+                Button("\(GameState.otherDeviceName): \(conflict.remoteScore)") {
+                    gameState.resolveConflict(keepingLocal: false)
+                }
+            } message: { _ in
+                Text("Both devices kept score while they were apart.")
             }
-        } message: { _ in
-            Text("Both devices kept score while they were apart.")
-        }
     }
 }
