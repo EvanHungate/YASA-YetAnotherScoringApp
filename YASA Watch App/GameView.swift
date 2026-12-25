@@ -44,10 +44,6 @@ struct GameView: View {
                 halftimeOverlay
             }
         }
-        .sheet(isPresented: $gameState.showWinnerModal) {
-            FinishView(gameState: gameState)
-                .interactiveDismissDisabled(true)
-        }
     }
 
     @ViewBuilder

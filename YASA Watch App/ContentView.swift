@@ -26,6 +26,11 @@ struct ContentView: View {
                         }
                 }
                 .preferredColorScheme(.dark)
+                // Attached here so finishing from the Controls page shows the result too.
+                .sheet(isPresented: $gameState.showWinnerModal) {
+                    FinishView(gameState: gameState)
+                        .interactiveDismissDisabled(true)
+                }
             } else {
                 SetupView(gameState: gameState)
                     .preferredColorScheme(.dark)
