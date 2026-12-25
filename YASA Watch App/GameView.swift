@@ -10,7 +10,8 @@ import SwiftUI
 struct GameView: View {
     @ObservedObject var gameState: GameState
 
-    @State private var frontTeam = "a"
+    @StateObject private var shove = BreakShove()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -27,13 +28,16 @@ struct GameView: View {
                     // On the smallest watches the line roll needs the break count's space.
                     // Controls still shows it.
                     let showBreaks = !gameState.useLineRolling || proxy.size.height >= 165
+                    let cardSpace = max(0, proxy.size.width - 5)
                     HStack(spacing: 5) {
                         teamBlock(team: "a", name: gameState.teamAName, score: gameState.scoreA,
                                   breaks: gameState.breaksA, isPulling: gameState.pullingTeam == "a",
                                   fill: gameState.palette.teamA, lip: gameState.palette.teamALip, showLineRoll: true, showBreaks: showBreaks)
+                            .frame(width: cardSpace / 2 + cardSpace * 0.29 * shove.push(for: "a"))
                         teamBlock(team: "b", name: gameState.teamBName, score: gameState.scoreB,
                                   breaks: gameState.breaksB, isPulling: gameState.pullingTeam == "b",
                                   fill: gameState.palette.teamB, lip: gameState.palette.teamBLip, showLineRoll: false, showBreaks: showBreaks)
+                            .frame(width: cardSpace / 2 + cardSpace * 0.29 * shove.push(for: "b"))
                     }
                 }
                 .padding(.horizontal, 4)
@@ -47,8 +51,9 @@ struct GameView: View {
                 halftimeOverlay
             }
         }
-        .onChange(of: gameState.breakTriggerA) { _, _ in frontTeam = "a" }
-        .onChange(of: gameState.breakTriggerB) { _, _ in frontTeam = "b" }
+        .sensoryFeedback(.success, trigger: gameState.breakTriggerA + gameState.breakTriggerB)
+        .onChange(of: gameState.breakTriggerA) { _, _ in shove.play(team: "a", reduceMotion: reduceMotion) }
+        .onChange(of: gameState.breakTriggerB) { _, _ in shove.play(team: "b", reduceMotion: reduceMotion) }
     }
 
     private func teamBlock(
@@ -58,37 +63,27 @@ struct GameView: View {
         Button {
             gameState.score(team: team)
         } label: {
-            cardFace(name: name, score: score, breaks: breaks, isPulling: isPulling, fill: fill, lip: lip,
+            cardFace(team: team, name: name, score: score, breaks: breaks, isPulling: isPulling, fill: fill, lip: lip,
                      showLineRoll: showLineRoll, showBreaks: showBreaks)
-                .overlay {
-                    CardBreakView(
-                        trigger: team == "a" ? gameState.breakTriggerA : gameState.breakTriggerB,
-                        cornerRadius: 18,
-                        confetti: [team == "a" ? gameState.palette.teamB : gameState.palette.teamA, .white, .black]
-                    ) {
-                        // A break is always one point, scored by the team that was pulling.
-                        cardFace(name: name, score: max(0, score - 1), breaks: max(0, breaks - 1), isPulling: true, fill: fill, lip: lip,
-                                 showLineRoll: showLineRoll, showBreaks: showBreaks)
-                    }
-                }
         }
         .buttonStyle(PressDownButtonStyle())
         .accessibilityLabel("\(name), \(score), \(isPulling ? "pulling" : "receiving"), \(breaks) break\(breaks == 1 ? "" : "s")")
-        // Falling pieces pass in front of the other team's block.
-        .zIndex(frontTeam == team ? 1 : 0)
     }
 
     private func cardFace(
-        name: String, score: Int, breaks: Int, isPulling: Bool,
+        team: String, name: String, score: Int, breaks: Int, isPulling: Bool,
         fill: Color, lip: Color, showLineRoll: Bool, showBreaks: Bool
     ) -> some View {
         let showsLine = showLineRoll && gameState.useLineRolling
+        let push = shove.push(for: team)
+        let word = shove.word(for: team)
         return VStack(spacing: 0) {
             Text(name)
                 .font(.system(size: 16, weight: .heavy, design: .rounded))
                 .foregroundColor(.black)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .opacity(word == .shown ? 0 : 1)
 
             // Only one team pulls, so an empty space means receiving.
             Text("PULL")
@@ -97,13 +92,14 @@ struct GameView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(.black))
-                .opacity(isPulling ? 1 : 0)
+                .opacity(isPulling && word != .shown ? 1 : 0)
                 .padding(.top, 3)
 
             Spacer(minLength: 0)
             ScorePopText(value: score, size: showsLine ? 58 : 76, color: .black)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                .scaleEffect(1 + 0.25 * max(0, push))
             Spacer(minLength: 0)
 
             if showsLine {
@@ -117,12 +113,19 @@ struct GameView: View {
                     .foregroundColor(.black.opacity(0.75))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .opacity(word == .hidden ? 1 : 0)
+                    .scaleEffect(word == .hidden ? 1 : 1.5)
             }
         }
         .padding(.horizontal, 6)
         .padding(.top, 9)
         .padding(.bottom, 13)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(SquashedWidth(amount: 1 + min(0, push) * 0.58))
+        .overlay(alignment: .top) {
+            BreakWordView(word: word, size: 44, top: 4)
+                .padding(.horizontal, 8)
+        }
         .background(
             ZStack {
                 RoundedRectangle(cornerRadius: 18).fill(lip)
@@ -182,4 +185,17 @@ struct GameView: View {
     gameState.gameStarted = true
     gameState.rotationCycle = ["O2", "F1", "F2", "O1"]
     return GameView(gameState: gameState)
+}
+
+/// Squashes a card's text along with the card, instead of cutting it off.
+private struct SquashedWidth: ViewModifier {
+    let amount: CGFloat
+
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            content
+                .frame(width: proxy.size.width / amount, height: proxy.size.height)
+                .scaleEffect(x: amount, y: 1, anchor: .leading)
+        }
+    }
 }

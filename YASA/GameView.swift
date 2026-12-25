@@ -12,7 +12,8 @@ struct GameView: View {
     @Binding var showControls: Bool
     @ObservedObject private var connectivity = PhoneConnectivityManager.shared
 
-    @State private var frontTeam = "a"
+    @StateObject private var shove = BreakShove()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -31,50 +32,58 @@ struct GameView: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 8)
 
-                teamBlock(team: "a", name: gameState.teamAName, score: gameState.scoreA,
-                          breaks: gameState.breaksA, isPulling: gameState.pullingTeam == "a",
-                          fill: gameState.palette.teamA, lip: gameState.palette.teamALip,
-                          showLineRoll: true)
-                    .padding(.horizontal, 9)
-                    .padding(.top, 6)
+                GeometryReader { proxy in
+                    // What the middle strip leaves for the two cards.
+                    let cardSpace = max(0, proxy.size.height - 66)
+                    VStack(spacing: 0) {
+                        teamBlock(team: "a", name: gameState.teamAName, score: gameState.scoreA,
+                                  breaks: gameState.breaksA, isPulling: gameState.pullingTeam == "a",
+                                  fill: gameState.palette.teamA, lip: gameState.palette.teamALip,
+                                  showLineRoll: true)
+                            .padding(.horizontal, 9)
+                            .padding(.top, 6)
+                            .frame(height: cardSpace / 2 + cardSpace * 0.17 * shove.push(for: "a"))
 
-                // Middle strip: ratio · menu · total points
-                HStack {
-                    RatioRollText(label: gameState.currentRatioLabel(), size: 26, color: .white)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // Middle strip: ratio · menu · total points
+                        HStack {
+                            RatioRollText(label: gameState.currentRatioLabel(), size: 26, color: .white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Button { showControls = true } label: {
-                        VStack(spacing: 4) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                Capsule().fill(Color.white).frame(width: 18, height: 2.5)
+                            Button { showControls = true } label: {
+                                VStack(spacing: 4) {
+                                    ForEach(0..<3, id: \.self) { _ in
+                                        Capsule().fill(Color.white).frame(width: 18, height: 2.5)
+                                    }
+                                }
+                                .frame(width: 50, height: 50)
+                                .background(Circle().fill(YASAColor.cardFill))
+                                .overlay(Circle().stroke(Color(white: 0.2), lineWidth: 2))
+                                .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
                             }
+                            .buttonStyle(.plain)
+
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("\(gameState.totalPoints)")
+                                    .font(YASAFont.display(26))
+                                    .foregroundColor(.white)
+                                Text("PTS")
+                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    .foregroundColor(.white.opacity(0.5))
+                            }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                         }
-                        .frame(width: 50, height: 50)
-                        .background(Circle().fill(YASAColor.cardFill))
-                        .overlay(Circle().stroke(Color(white: 0.2), lineWidth: 2))
-                        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
-                    }
-                    .buttonStyle(.plain)
+                        .padding(.horizontal, 24)
+                        .frame(height: 66)
 
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(gameState.totalPoints)")
-                            .font(YASAFont.display(26))
-                            .foregroundColor(.white)
-                        Text("PTS")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundColor(.white.opacity(0.5))
+                        teamBlock(team: "b", name: gameState.teamBName, score: gameState.scoreB,
+                                  breaks: gameState.breaksB, isPulling: gameState.pullingTeam == "b",
+                                  fill: gameState.palette.teamB, lip: gameState.palette.teamBLip,
+                                  showLineRoll: false)
+                            .padding(.horizontal, 9)
+                            .padding(.bottom, 6)
+                            .frame(height: cardSpace / 2 + cardSpace * 0.17 * shove.push(for: "b"))
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 8)
-
-                teamBlock(team: "b", name: gameState.teamBName, score: gameState.scoreB,
-                          breaks: gameState.breaksB, isPulling: gameState.pullingTeam == "b",
-                          fill: gameState.palette.teamB, lip: gameState.palette.teamBLip,
-                          showLineRoll: false)
-                    .padding(.horizontal, 9)
-                    .padding(.bottom, 6)
             }
             .background(YASAColor.screenBlack)
 
@@ -82,8 +91,9 @@ struct GameView: View {
                 halftimeOverlay
             }
         }
-        .onChange(of: gameState.breakTriggerA) { _, _ in frontTeam = "a" }
-        .onChange(of: gameState.breakTriggerB) { _, _ in frontTeam = "b" }
+        .sensoryFeedback(.impact(weight: .medium), trigger: gameState.breakTriggerA + gameState.breakTriggerB)
+        .onChange(of: gameState.breakTriggerA) { _, _ in shove.play(team: "a", reduceMotion: reduceMotion) }
+        .onChange(of: gameState.breakTriggerB) { _, _ in shove.play(team: "b", reduceMotion: reduceMotion) }
         .sheet(isPresented: $gameState.showWinnerModal) {
             FinishView(gameState: gameState)
                 .interactiveDismissDisabled(true)
@@ -99,29 +109,21 @@ struct GameView: View {
         Button {
             gameState.score(team: team)
         } label: {
-            cardFace(name: name, score: score, breaks: breaks, isPulling: isPulling, fill: fill, lip: lip, showLineRoll: showLineRoll)
+            cardFace(team: team, name: name, score: score, breaks: breaks, isPulling: isPulling, fill: fill, lip: lip, showLineRoll: showLineRoll)
                 .shadow(color: .black.opacity(0.28), radius: 16, y: 7)
-                .overlay {
-                    CardBreakView(
-                        trigger: team == "a" ? gameState.breakTriggerA : gameState.breakTriggerB,
-                        cornerRadius: 22,
-                        confetti: [team == "a" ? gameState.palette.teamB : gameState.palette.teamA, .white, .black]
-                    ) {
-                        // A break is always one point, scored by the team that was pulling.
-                        cardFace(name: name, score: max(0, score - 1), breaks: max(0, breaks - 1), isPulling: true, fill: fill, lip: lip, showLineRoll: showLineRoll)
-                    }
-                }
         }
         .buttonStyle(PressDownButtonStyle())
-        // Falling pieces pass in front of the other team's block.
-        .zIndex(frontTeam == team ? 1 : 0)
     }
 
     private func cardFace(
-        name: String, score: Int, breaks: Int, isPulling: Bool,
+        team: String, name: String, score: Int, breaks: Int, isPulling: Bool,
         fill: Color, lip: Color, showLineRoll: Bool
     ) -> some View {
-        GeometryReader { _ in
+        let push = shove.push(for: team)
+        let word = shove.word(for: team)
+        return GeometryReader { proxy in
+            // A squashed card squashes its text too, instead of cutting it off.
+            let squash = 1 + min(0, push) * 0.36
             ZStack {
                 VStack {
                     HStack(alignment: .top) {
@@ -136,12 +138,15 @@ struct GameView: View {
                             .tracking(0.6)
                             .foregroundColor(.black)
                     }
+                    .opacity(word == .shown ? 0 : 1)
                     Spacer()
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
 
                 ScorePopText(value: score, size: 132, color: .black)
+                    .scaleEffect(1 + 0.12 * max(0, push))
+                    .offset(y: 44 * max(0, push))
 
                 VStack {
                     Spacer()
@@ -160,13 +165,20 @@ struct GameView: View {
                             .font(.system(size: 14, weight: .bold, design: .rounded))
                             .tracking(0.6)
                             .foregroundColor(.black.opacity(0.62))
+                            .opacity(word == .hidden ? 1 : 0)
+                            .scaleEffect(word == .hidden ? 1 : 1.5, anchor: .leading)
                         Spacer()
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                BreakWordView(word: word, size: 104, top: 10)
+                    .padding(.horizontal, 20)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height / squash)
+            .scaleEffect(x: 1, y: squash, anchor: .top)
         }
         .background(
             ZStack {
