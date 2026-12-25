@@ -80,6 +80,33 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
         lastSyncedTimestamp = Date()
     }
 
+    /// Tell the Watch that a game was reset, so it returns to setup too.
+    func sendGameReset(gameStartDate: Date) {
+        guard WCSession.default.activationState == .activated else {
+            print("[PhoneConnectivity] Session not activated")
+            return
+        }
+
+        guard WCSession.default.isPaired && WCSession.default.isWatchAppInstalled else {
+            print("[PhoneConnectivity] Watch not paired or app not installed")
+            return
+        }
+
+        let message: [String: Any] = [
+            "type": "GAME_RESET",
+            "gameStartDate": gameStartDate.timeIntervalSince1970
+        ]
+
+        if WCSession.default.isReachable {
+            // Queue it if immediate delivery fails; nothing later would repeat a lost reset.
+            WCSession.default.sendMessage(message, replyHandler: nil) { _ in
+                WCSession.default.transferUserInfo(message)
+            }
+        } else {
+            WCSession.default.transferUserInfo(message)
+        }
+    }
+
     // MARK: - WCSessionDelegate
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
@@ -196,6 +223,11 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
                 updateGameState(from: payload, remoteTimestamp: message["timestamp"] as? String)
             }
 
+        case "GAME_RESET":
+            if let startDate = message["gameStartDate"] as? Double {
+                gameState?.applyRemoteReset(gameStartDate: Date(timeIntervalSince1970: startDate))
+            }
+
         case "STATE_REQUEST":
             sendGameState()
 
@@ -206,6 +238,16 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
 
     private func updateGameState(from payload: [String: Any], remoteTimestamp: String?) {
         guard let gameState = gameState else { return }
+
+        if gameState.isUpdateForEndedGame(payload), let endedGame = gameState.lastEndedGame {
+            // The Watch missed the reset, so repeat it.
+            sendGameReset(gameStartDate: endedGame)
+            return
+        }
+        guard gameState.shouldApplyUpdate(payload) else {
+            print("[PhoneConnectivity] Ignoring update that would undo a newer state")
+            return
+        }
 
         let remoteDate = remoteTimestamp.flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date()
         let localDate = lastSyncedTimestamp ?? Date.distantPast
@@ -280,6 +322,8 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
             gameState.gameStarted = gameStartedValue
         }
 
+        gameState.applyRemoteTiming(payload)
+
         lastSyncedTimestamp = remoteDate
         print("[PhoneConnectivity] Updated game state from Watch - Score: \(gameState.scoreA)-\(gameState.scoreB)")
     }
@@ -287,7 +331,7 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
     private func gameStateToDictionary() -> [String: Any] {
         guard let gameState = gameState else { return [:] }
 
-        return [
+        let payload: [String: Any] = [
             "teamAName": gameState.teamAName,
             "teamBName": gameState.teamBName,
             "scoreA": gameState.scoreA,
@@ -310,5 +354,6 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
             "gameStarted": gameState.gameStarted,
             "timestamp": ISO8601DateFormatter().string(from: Date())
         ]
+        return payload.merging(gameState.timingPayload()) { current, _ in current }
     }
 }

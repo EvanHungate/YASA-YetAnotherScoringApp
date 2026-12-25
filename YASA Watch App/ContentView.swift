@@ -26,6 +26,11 @@ struct ContentView: View {
                         }
                 }
                 .preferredColorScheme(.dark)
+                // Attached here so finishing from the Controls page shows the result too.
+                .sheet(isPresented: $gameState.showWinnerModal) {
+                    FinishView(gameState: gameState)
+                        .interactiveDismissDisabled(true)
+                }
             } else {
                 SetupView(gameState: gameState)
                     .preferredColorScheme(.dark)
@@ -36,6 +41,10 @@ struct ContentView: View {
             if GameState.hasSavedGame() && !gameState.gameStarted {
                 showResumeAlert = true
             }
+        }
+        .onChange(of: gameState.gameStarted) { _, isStarted in
+            // A game that arrives from the other device replaces the one we offered to resume.
+            if isStarted { showResumeAlert = false }
         }
         .alert("Resume Game?", isPresented: $showResumeAlert) {
             Button("Resume") {

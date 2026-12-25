@@ -49,6 +49,9 @@ struct SavedGameState: Codable {
     let targetPoints: Int
     let totalPoints: Int
     let halftimeReached: Bool
+    // Optional so games saved by earlier versions still load.
+    let halftimePending: Bool?
+    let gameStartDate: Date?
     let timestamp: Date
 }
 
@@ -92,6 +95,9 @@ class GameState: ObservableObject {
     @Published var gameStartDate: Date = Date()
     @Published var finishedAt: Date?
 
+    /// The finish that was undone here, so the other device knows to reopen the game too.
+    private var undoneFinish: Date?
+
     // Transient break-celebration triggers (incremented to retrigger the animation view)
     @Published var breakTriggerA: Int = 0
     @Published var breakTriggerB: Int = 0
@@ -104,6 +110,10 @@ class GameState: ObservableObject {
     init() {
         loadTeamNames()
     }
+
+    // The implicit main-actor deinit crashes when a test releases a GameState on the
+    // iOS and watchOS 26.2 simulators. There is nothing to clean up here.
+    nonisolated deinit {}
 
     // MARK: - Setup Functions
 
@@ -193,6 +203,7 @@ class GameState: ObservableObject {
         if !halftimeReached && (scoreA >= halftimeThreshold || scoreB >= halftimeThreshold) {
             halftimeReached = true
             showHalftimeModal = true
+            saveState()
             PhoneConnectivityManager.shared.sendGameState()
             return  // Don't check for win yet, let user acknowledge halftime first
         }
@@ -273,10 +284,12 @@ class GameState: ObservableObject {
 
         if scoreA >= targetPoints {
             winningTeam = "a"
+            finishedAt = Date()
             showWinnerModal = true
             clearSavedState()
         } else if scoreB >= targetPoints {
             winningTeam = "b"
+            finishedAt = Date()
             showWinnerModal = true
             clearSavedState()
         } else {
@@ -375,6 +388,10 @@ class GameState: ObservableObject {
         showHalftimeModal = false
         showWinnerModal = false
         winningTeam = ""
+        undoneFinish = finishedAt ?? undoneFinish
+        finishedAt = nil
+
+        saveState()
 
         PhoneConnectivityManager.shared.sendGameState()
     }
@@ -386,6 +403,14 @@ class GameState: ObservableObject {
     // MARK: - Reset Function
 
     func resetGame() {
+        let endedGame = gameStartDate
+        clearGame()
+        PhoneConnectivityManager.shared.sendGameReset(gameStartDate: endedGame)
+    }
+
+    /// Returns to setup and forgets the current game, without telling the other device.
+    private func clearGame() {
+        lastEndedGame = gameStartDate
         gameStarted = false
         scoreA = 0
         scoreB = 0
@@ -426,9 +451,110 @@ class GameState: ObservableObject {
         )
     }
 
+    // MARK: - Sync with the other device
+
+    /// Start time of the last game that was reset on either device. A game's start time
+    /// is synced, so it identifies the same game on both. Persisted because updates
+    /// queued while a device was out of reach can arrive after a relaunch.
+    private(set) var lastEndedGame: Date? {
+        get { UserDefaults.standard.object(forKey: Self.lastEndedGameKey) as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: Self.lastEndedGameKey) }
+    }
+
+    private func isSameMoment(_ first: Date?, _ second: Date?) -> Bool {
+        guard let first, let second else { return false }
+        return abs(first.timeIntervalSince(second)) < 0.01
+    }
+
+    /// Start time and result, added to each update so both devices show the same
+    /// game time and finish screen.
+    func timingPayload() -> [String: Any] {
+        var payload: [String: Any] = [
+            "gameStartDate": gameStartDate.timeIntervalSince1970,
+            "winningTeam": winningTeam
+        ]
+        if let finishedAt {
+            payload["finishedAt"] = finishedAt.timeIntervalSince1970
+        } else if let undoneFinish {
+            payload["undoneFinish"] = undoneFinish.timeIntervalSince1970
+        }
+        return payload
+    }
+
+    /// Whether an update is for a game that has already been reset.
+    func isUpdateForEndedGame(_ payload: [String: Any]) -> Bool {
+        guard payload["gameStarted"] as? Bool == true else { return false }
+        return isSameMoment(Self.date(payload["gameStartDate"]), lastEndedGame)
+    }
+
+    /// Whether an update from the other device should replace the state on this one.
+    func shouldApplyUpdate(_ payload: [String: Any]) -> Bool {
+        // A device on its setup screen must not wipe a game in progress here.
+        // Ending a game is always sent as an explicit reset.
+        guard payload["gameStarted"] as? Bool == true else { return !gameStarted }
+        if isUpdateForEndedGame(payload) { return false }
+
+        // Once finished, a late in-progress update must not reopen the same game,
+        // unless the finish itself was undone on the other device.
+        let finishedHere = gameStarted && finishedAt != nil
+        if finishedHere && payload["finishedAt"] == nil
+            && isSameMoment(Self.date(payload["gameStartDate"]), gameStartDate) {
+            return isSameMoment(Self.date(payload["undoneFinish"]), finishedAt)
+        }
+        return true
+    }
+
+    /// Applies the start time and result, then saves. Call after the other fields are updated.
+    func applyRemoteTiming(_ payload: [String: Any]) {
+        guard gameStarted else { return }
+        if let startDate = Self.date(payload["gameStartDate"]) {
+            if !isSameMoment(startDate, gameStartDate) {
+                // Halftime and undo history belong to the previous game.
+                showHalftimeModal = false
+                history = []
+            }
+            gameStartDate = startDate
+        }
+        if let remoteFinish = Self.date(payload["finishedAt"]) {
+            winningTeam = payload["winningTeam"] as? String ?? (scoreA >= scoreB ? "a" : "b")
+            finishedAt = remoteFinish
+            showHalftimeModal = false
+            showWinnerModal = true
+            clearSavedState()
+        } else {
+            winningTeam = ""
+            finishedAt = nil
+            showWinnerModal = false
+            saveState()
+        }
+    }
+
+    /// Ends the game that was reset on the other device. A different game here is left alone.
+    func applyRemoteReset(gameStartDate endedGame: Date) {
+        if gameStarted {
+            guard isSameMoment(endedGame, gameStartDate) else { return }
+            clearGame()
+        } else {
+            if isSameMoment(endedGame, Self.savedGame()?.gameStartDate) {
+                clearSavedState()
+            }
+            lastEndedGame = endedGame
+        }
+    }
+
+    private static func date(_ value: Any?) -> Date? {
+        (value as? Double).map(Date.init(timeIntervalSince1970:))
+    }
+
+    private static func savedGame() -> SavedGameState? {
+        UserDefaults.standard.data(forKey: savedGameKey)
+            .flatMap { try? JSONDecoder().decode(SavedGameState.self, from: $0) }
+    }
+
     // MARK: - Persistence Functions
 
     private static let savedGameKey = "savedGameState"
+    private static let lastEndedGameKey = "lastEndedGameStartDate"
     private static let teamNamesKey = "teamNames"
     
     /// Save team names separately for reuse across games
@@ -472,6 +598,8 @@ class GameState: ObservableObject {
             targetPoints: targetPoints,
             totalPoints: totalPoints,
             halftimeReached: halftimeReached,
+            halftimePending: showHalftimeModal,
+            gameStartDate: gameStartDate,
             timestamp: Date()
         )
 
@@ -511,6 +639,10 @@ class GameState: ObservableObject {
         targetPoints = savedState.targetPoints
         totalPoints = savedState.totalPoints
         halftimeReached = savedState.halftimeReached
+        showHalftimeModal = savedState.halftimePending ?? false
+        // Earlier versions didn't save the start time; the last save is the closest we have.
+        gameStartDate = savedState.gameStartDate ?? savedState.timestamp
+        finishedAt = nil
         gameStarted = true
 
         return true
