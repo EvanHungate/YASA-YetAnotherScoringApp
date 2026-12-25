@@ -32,7 +32,6 @@ struct GameView: View {
                 teamBlock(team: "a", name: gameState.teamAName, score: gameState.scoreA,
                           breaks: gameState.breaksA, isPulling: gameState.pullingTeam == "a",
                           fill: YASAColor.teamA, lip: YASAColor.teamALip,
-                          breakTrigger: gameState.breakTriggerA,
                           showLineRoll: true)
                     .padding(.horizontal, 9)
                     .padding(.top, 6)
@@ -71,7 +70,6 @@ struct GameView: View {
                 teamBlock(team: "b", name: gameState.teamBName, score: gameState.scoreB,
                           breaks: gameState.breaksB, isPulling: gameState.pullingTeam == "b",
                           fill: YASAColor.teamB, lip: YASAColor.teamBLip,
-                          breakTrigger: gameState.breakTriggerB,
                           showLineRoll: false)
                     .padding(.horizontal, 9)
                     .padding(.bottom, 6)
@@ -81,6 +79,13 @@ struct GameView: View {
             if gameState.showHalftimeModal {
                 halftimeOverlay
             }
+
+            BreakCelebrationView(
+                trigger: gameState.breakTriggerA, teamName: gameState.teamAName,
+                color: YASAColor.teamA, lip: YASAColor.teamALip, accent: YASAColor.teamB, origin: UnitPoint(x: 0.5, y: 0.3))
+            BreakCelebrationView(
+                trigger: gameState.breakTriggerB, teamName: gameState.teamBName,
+                color: YASAColor.teamB, lip: YASAColor.teamBLip, accent: YASAColor.teamA, origin: UnitPoint(x: 0.5, y: 0.75))
         }
         .sheet(isPresented: $gameState.showWinnerModal) {
             FinishView(gameState: gameState)
@@ -93,7 +98,7 @@ struct GameView: View {
     @ViewBuilder
     private func teamBlock(
         team: String, name: String, score: Int, breaks: Int,
-        isPulling: Bool, fill: Color, lip: Color, breakTrigger: Int, showLineRoll: Bool
+        isPulling: Bool, fill: Color, lip: Color, showLineRoll: Bool
     ) -> some View {
         Button {
             gameState.score(team: team)
@@ -142,19 +147,16 @@ struct GameView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 16)
-
-                    BreakCelebrationView(trigger: breakTrigger, big: true)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(fill)
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .fill(lip)
-                    .frame(height: 9)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 22).fill(lip)
+                    RoundedRectangle(cornerRadius: 22).fill(fill).padding(.bottom, 9)
+                }
             )
-            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .compositingGroup()
             .shadow(color: .black.opacity(0.28), radius: 16, y: 7)
         }
         .buttonStyle(PressDownButtonStyle())

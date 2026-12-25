@@ -23,20 +23,20 @@ struct FinishView: View {
         ScrollView {
             VStack(spacing: 10) {
                 Text("FINAL")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .tracking(2)
                     .foregroundColor(YASAColor.textMuted)
                     .padding(.top, 2)
 
                 Text(winnerName)
-                    .font(YASAFont.display(22))
+                    .font(YASAFont.display(30))
                     .foregroundColor(winColor)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
 
                 Text("WINS")
-                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
                     .tracking(1.6)
                     .foregroundColor(.black)
                     .padding(.horizontal, 14)
@@ -49,7 +49,7 @@ struct FinishView: View {
                     )
 
                 Text("\(gameState.scoreA) – \(gameState.scoreB)")
-                    .font(YASAFont.display(34))
+                    .font(YASAFont.display(46))
                     .foregroundColor(.white)
                     .padding(.top, 2)
 
@@ -63,25 +63,25 @@ struct FinishView: View {
                         gameState.resetGame()
                     } label: {
                         Text("New Game")
-                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                            .font(.system(size: 17, weight: .heavy, design: .rounded))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
+                            .padding(.vertical, 12)
                     }
                     .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.primary, lip: YASAColor.primaryLip))
 
                     Button(action: saveToPhone) {
                         Text(buttonTitle)
-                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            .font(.system(size: 16, weight: .heavy, design: .rounded))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 11)
                     }
                     .buttonStyle(ChunkyCapsuleButtonStyle(fill: Color(white: 0.114), lip: .black))
 
                     if status == .failed {
                         Text("Couldn't create the image. Try again.")
-                            .font(.system(size: 9))
+                            .font(.system(size: 13))
                             .foregroundStyle(.red)
                             .multilineTextAlignment(.center)
                     }
@@ -100,11 +100,11 @@ struct FinishView: View {
     private func statTile(label: String, value: String) -> some View {
         VStack(spacing: 4) {
             Text(label)
-                .font(.system(size: 8, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .tracking(0.6)
                 .foregroundColor(YASAColor.textDim)
             Text(value)
-                .font(.system(size: 14, weight: .heavy, design: .rounded))
+                .font(.system(size: 20, weight: .heavy, design: .rounded))
                 .foregroundColor(.white)
         }
         .frame(maxWidth: .infinity)

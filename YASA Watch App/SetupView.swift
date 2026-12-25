@@ -14,7 +14,7 @@ struct SetupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("New Game")
-                    .font(YASAFont.display(17))
+                    .font(YASAFont.display(22))
                     .foregroundColor(.white)
                     .padding(.top, 2)
 
@@ -23,20 +23,20 @@ struct SetupView: View {
 
                 sectionLabel("WHO PULLS FIRST?")
                 HStack(spacing: 6) {
-                    segmentButton(title: gameState.teamAName, isSelected: gameState.initialPuller == "a") {
+                    segmentButton(title: gameState.teamAName, isSelected: gameState.initialPuller == "a", fill: YASAColor.teamA) {
                         gameState.initialPuller = "a"
                     }
-                    segmentButton(title: gameState.teamBName, isSelected: gameState.initialPuller == "b") {
+                    segmentButton(title: gameState.teamBName, isSelected: gameState.initialPuller == "b", fill: YASAColor.teamB) {
                         gameState.initialPuller = "b"
                     }
                 }
 
                 sectionLabel("STARTING RATIO")
                 HStack(spacing: 6) {
-                    segmentButton(title: "Open", isSelected: gameState.rotationStart == "O") {
+                    segmentButton(title: "Open", isSelected: gameState.rotationStart == "O", fill: YASAColor.primary) {
                         gameState.rotationStart = "O"
                     }
-                    segmentButton(title: "FMP", isSelected: gameState.rotationStart == "F") {
+                    segmentButton(title: "FMP", isSelected: gameState.rotationStart == "F", fill: YASAColor.primary) {
                         gameState.rotationStart = "F"
                     }
                 }
@@ -46,7 +46,7 @@ struct SetupView: View {
 
                 HStack {
                     Text("Line Roll")
-                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .font(.system(size: 16, weight: .heavy, design: .rounded))
                         .foregroundColor(.white)
                     Spacer()
                     Toggle("", isOn: $gameState.useLineRolling)
@@ -67,10 +67,10 @@ struct SetupView: View {
                     gameState.startGame()
                 } label: {
                     Text("Start Game")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .font(.system(size: 17, weight: .heavy, design: .rounded))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 12)
                 }
                 .buttonStyle(ChunkyCapsuleButtonStyle(fill: YASAColor.primary, lip: YASAColor.primaryLip))
                 .padding(.top, 4)
@@ -83,57 +83,54 @@ struct SetupView: View {
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 9, weight: .bold, design: .rounded))
-            .tracking(1)
+            .font(.system(size: 13, weight: .bold, design: .rounded))
+            .tracking(0.5)
             .foregroundColor(YASAColor.textMuted)
             .padding(.top, 4)
     }
 
     private func teamNameField(name: String, text: Binding<String>, dot: Color) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(dot).frame(width: 8, height: 8)
+            Circle().fill(dot).frame(width: 11, height: 11)
             TextField(name, text: text)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
                 .foregroundColor(.white)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(YASAColor.cardFill)
-        .clipShape(RoundedRectangle(cornerRadius: 9))
     }
 
-    private func segmentButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+    private func segmentButton(title: String, isSelected: Bool, fill: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
-                .foregroundColor(isSelected ? .black : YASAColor.textDim)
+                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                .foregroundColor(isSelected ? (fill == YASAColor.primary ? .white : .black) : YASAColor.textDim)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 11)
         }
-        .buttonStyle(FlatChipButtonStyle(fill: isSelected ? YASAColor.teamA : YASAColor.inactiveSegment))
+        .buttonStyle(FlatChipButtonStyle(fill: isSelected ? fill : YASAColor.inactiveSegment))
     }
 
     private func stepperRow(value: Binding<Int>, range: ClosedRange<Int>) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button {
                 if value.wrappedValue > range.lowerBound { value.wrappedValue -= 1 }
             } label: {
-                Text("–").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundColor(.white)
-                    .frame(width: 26, height: 26)
+                Text("–").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.white)
+                    .frame(width: 40, height: 40)
             }.buttonStyle(CircleControlButtonStyle())
 
             Text("\(value.wrappedValue)")
-                .font(.system(size: 14, weight: .heavy, design: .rounded))
+                .font(.system(size: 24, weight: .heavy, design: .rounded))
                 .foregroundColor(.white)
-                .frame(minWidth: 22)
+                .frame(maxWidth: .infinity)
 
             Button {
                 if value.wrappedValue < range.upperBound { value.wrappedValue += 1 }
             } label: {
-                Text("+").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundColor(.white)
-                    .frame(width: 26, height: 26)
+                Text("+").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.white)
+                    .frame(width: 40, height: 40)
             }.buttonStyle(CircleControlButtonStyle())
         }
     }
