@@ -25,6 +25,7 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .syncConflictAlert(gameState)
         .overlay(alignment: .top) { saveStatusBanner }
         .onAppear {
             if GameState.hasSavedGame() && !gameState.gameStarted {
@@ -53,10 +54,11 @@ struct ContentView: View {
         }
         .alert("Resume Game?", isPresented: $showResumeAlert) {
             Button("Resume") {
-                _ = gameState.loadSavedState()
+                // The other device may have scored since this was saved.
+                if gameState.loadSavedState() { gameState.sendToOtherDevice() }
             }
             Button("New Game", role: .cancel) {
-                gameState.clearSavedState()
+                gameState.discardSavedGame()
             }
         } message: {
             Text("You have a game in progress. Would you like to resume it?")

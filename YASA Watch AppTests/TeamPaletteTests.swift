@@ -49,9 +49,10 @@ final class TeamPaletteTests: XCTestCase {
     func testOtherDeviceTakesTheGamesColorsAndMovesOnFromThem() {
         let other = GameState()
         other.startGame()
-        var payload = other.timingPayload()
+        var payload = other.syncPayload()
         payload["paletteIndex"] = 12
-        other.applyRemoteTiming(payload)
+        payload["edits"] = other.edits.merging(["other device": 1]) { $1 }
+        _ = other.receive(payload)
         XCTAssertEqual(other.paletteIndex, 12)
 
         other.resetGame()

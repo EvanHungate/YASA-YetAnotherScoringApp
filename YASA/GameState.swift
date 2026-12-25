@@ -9,7 +9,7 @@ import SwiftUI
 import Combine
 
 // Represents a snapshot of the game state for undo functionality
-struct GameStateSnapshot {
+struct GameStateSnapshot: Codable {
     let scoreA: Int
     let scoreB: Int
     let breaksA: Int
@@ -20,6 +20,21 @@ struct GameStateSnapshot {
     let totalPoints: Int
     let openCursor: Int
     let fmpCursor: Int
+}
+
+/// A compact form, because each update to the other device carries the whole undo history.
+extension GameStateSnapshot {
+    var packed: [Int] {
+        [scoreA, scoreB, breaksA, breaksB, pullingTeam == "a" ? 0 : 1, halftimeReached ? 1 : 0,
+         rotationIndex, totalPoints, openCursor, fmpCursor]
+    }
+
+    init?(packed: [Int]) {
+        guard packed.count == 10 else { return nil }
+        self.init(scoreA: packed[0], scoreB: packed[1], breaksA: packed[2], breaksB: packed[3],
+                  pullingTeam: packed[4] == 0 ? "a" : "b", halftimeReached: packed[5] == 1,
+                  rotationIndex: packed[6], totalPoints: packed[7], openCursor: packed[8], fmpCursor: packed[9])
+    }
 }
 
 // Represents the needs for Open and FMP players for a given ratio
@@ -53,6 +68,8 @@ struct SavedGameState: Codable {
     let halftimePending: Bool?
     let gameStartDate: Date?
     let paletteIndex: Int?
+    let edits: [String: Int]?
+    let history: [GameStateSnapshot]?
     let timestamp: Date
 }
 
@@ -100,15 +117,19 @@ class GameState: ObservableObject {
     @Published var gameStartDate: Date = Date()
     @Published var finishedAt: Date?
 
-    /// The finish that was undone here, so the other device knows to reopen the game too.
-    private var undoneFinish: Date?
+    /// A variable so tests can play both devices.
+    var device = GameState.thisDevice
+    /// How many changes to this game were made on each device, by device name. See GameSync.
+    var edits: [String: Int] = [:]
+    /// Set while the person needs to choose between this score and the other device's.
+    @Published var syncConflict: SyncConflict?
 
     // Transient break-celebration triggers (incremented to retrigger the animation view)
     @Published var breakTriggerA: Int = 0
     @Published var breakTriggerB: Int = 0
 
     // History for undo
-    private var history: [GameStateSnapshot] = []
+    var history: [GameStateSnapshot] = []
 
     // MARK: - Initialization
     
@@ -162,6 +183,9 @@ class GameState: ObservableObject {
         finishedAt = nil
 
         gameStarted = true
+        edits = [:]
+        syncConflict = nil
+        recordEdit()
         rememberPalette()
 
         // Save initial game state
@@ -175,6 +199,7 @@ class GameState: ObservableObject {
 
     /// Handles scoring for a team
     func score(team: String) {
+        recordEdit()
         // 1. Save history for undo
         saveHistory()
 
@@ -230,6 +255,7 @@ class GameState: ObservableObject {
 
     /// Manually finishes the game (e.g. "Finish Game" in Controls), regardless of score.
     func finishGame() {
+        recordEdit()
         winningTeam = scoreA >= scoreB ? "a" : "b"
         finishedAt = Date()
         showWinnerModal = true
@@ -251,6 +277,7 @@ class GameState: ObservableObject {
     // MARK: - Controls overrides
 
     func adjustScore(team: String, delta: Int) {
+        recordEdit()
         if team == "a" {
             scoreA = max(0, scoreA + delta)
         } else {
@@ -261,6 +288,7 @@ class GameState: ObservableObject {
     }
 
     func adjustBreaks(team: String, delta: Int) {
+        recordEdit()
         if team == "a" {
             breaksA = max(0, breaksA + delta)
         } else {
@@ -271,6 +299,7 @@ class GameState: ObservableObject {
     }
 
     func setPullingOverride(team: String) {
+        recordEdit()
         pullingTeam = team
         saveState()
         PhoneConnectivityManager.shared.sendGameState()
@@ -278,6 +307,7 @@ class GameState: ObservableObject {
 
     func setRatioIndex(_ index: Int) {
         guard index >= 0 && index < rotationCycle.count else { return }
+        recordEdit()
         rotationIndex = index
         saveState()
         PhoneConnectivityManager.shared.sendGameState()
@@ -285,6 +315,7 @@ class GameState: ObservableObject {
 
     /// Continues from halftime
     func continueFromHalftime() {
+        recordEdit()
         showHalftimeModal = false
         pullingTeam = initialPuller == "a" ? "b" : "a"
 
@@ -379,6 +410,7 @@ class GameState: ObservableObject {
 
     func undo() {
         guard let last = history.popLast() else { return }
+        recordEdit()
 
         scoreA = last.scoreA
         scoreB = last.scoreB
@@ -394,7 +426,6 @@ class GameState: ObservableObject {
         showHalftimeModal = false
         showWinnerModal = false
         winningTeam = ""
-        undoneFinish = finishedAt ?? undoneFinish
         finishedAt = nil
 
         saveState()
@@ -411,6 +442,15 @@ class GameState: ObservableObject {
     func resetGame() {
         let endedGame = gameStartDate
         clearGame()
+        PhoneConnectivityManager.shared.sendGameReset(gameStartDate: endedGame)
+    }
+
+    /// Ends the saved game instead of resuming it. The other device may still have it open,
+    /// and would otherwise bring it back over the next game.
+    func discardSavedGame() {
+        guard let endedGame = Self.savedGame()?.gameStartDate else { return clearSavedState() }
+        lastEndedGame = endedGame
+        clearSavedState()
         PhoneConnectivityManager.shared.sendGameReset(gameStartDate: endedGame)
     }
 
@@ -433,6 +473,8 @@ class GameState: ObservableObject {
         showWinnerModal = false
         winningTeam = ""
         finishedAt = nil
+        edits = [:]
+        syncConflict = nil
         paletteIndex = Self.nextPaletteIndex()
 
         clearSavedState()
@@ -468,77 +510,13 @@ class GameState: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.lastEndedGameKey) }
     }
 
-    private func isSameMoment(_ first: Date?, _ second: Date?) -> Bool {
+    func isSameMoment(_ first: Date?, _ second: Date?) -> Bool {
         guard let first, let second else { return false }
         return abs(first.timeIntervalSince(second)) < 0.01
     }
 
-    /// Start time, result and colors, added to each update so both devices show the same
-    /// game time, finish screen and team colors.
-    func timingPayload() -> [String: Any] {
-        var payload: [String: Any] = [
-            "gameStartDate": gameStartDate.timeIntervalSince1970,
-            "winningTeam": winningTeam,
-            "paletteIndex": paletteIndex
-        ]
-        if let finishedAt {
-            payload["finishedAt"] = finishedAt.timeIntervalSince1970
-        } else if let undoneFinish {
-            payload["undoneFinish"] = undoneFinish.timeIntervalSince1970
-        }
-        return payload
-    }
-
-    /// Whether an update is for a game that has already been reset.
-    func isUpdateForEndedGame(_ payload: [String: Any]) -> Bool {
-        guard payload["gameStarted"] as? Bool == true else { return false }
-        return isSameMoment(Self.date(payload["gameStartDate"]), lastEndedGame)
-    }
-
-    /// Whether an update from the other device should replace the state on this one.
-    func shouldApplyUpdate(_ payload: [String: Any]) -> Bool {
-        // A device on its setup screen must not wipe a game in progress here.
-        // Ending a game is always sent as an explicit reset.
-        guard payload["gameStarted"] as? Bool == true else { return !gameStarted }
-        if isUpdateForEndedGame(payload) { return false }
-
-        // Once finished, a late in-progress update must not reopen the same game,
-        // unless the finish itself was undone on the other device.
-        let finishedHere = gameStarted && finishedAt != nil
-        if finishedHere && payload["finishedAt"] == nil
-            && isSameMoment(Self.date(payload["gameStartDate"]), gameStartDate) {
-            return isSameMoment(Self.date(payload["undoneFinish"]), finishedAt)
-        }
-        return true
-    }
-
-    /// Applies the start time, result and colors, then saves. Call after the other fields are updated.
-    func applyRemoteTiming(_ payload: [String: Any]) {
-        guard gameStarted else { return }
-        if let startDate = Self.date(payload["gameStartDate"]) {
-            if !isSameMoment(startDate, gameStartDate) {
-                // Halftime and undo history belong to the previous game.
-                showHalftimeModal = false
-                history = []
-            }
-            gameStartDate = startDate
-        }
-        if let remotePalette = payload["paletteIndex"] as? Int {
-            paletteIndex = remotePalette
-            rememberPalette()
-        }
-        if let remoteFinish = Self.date(payload["finishedAt"]) {
-            winningTeam = payload["winningTeam"] as? String ?? (scoreA >= scoreB ? "a" : "b")
-            finishedAt = remoteFinish
-            showHalftimeModal = false
-            showWinnerModal = true
-            clearSavedState()
-        } else {
-            winningTeam = ""
-            finishedAt = nil
-            showWinnerModal = false
-            saveState()
-        }
+    func sendToOtherDevice() {
+        PhoneConnectivityManager.shared.sendGameState()
     }
 
     /// Ends the game that was reset on the other device. A different game here is left alone.
@@ -554,11 +532,11 @@ class GameState: ObservableObject {
         }
     }
 
-    private static func date(_ value: Any?) -> Date? {
+    static func date(_ value: Any?) -> Date? {
         (value as? Double).map(Date.init(timeIntervalSince1970:))
     }
 
-    private static func savedGame() -> SavedGameState? {
+    static func savedGame() -> SavedGameState? {
         UserDefaults.standard.data(forKey: savedGameKey)
             .flatMap { try? JSONDecoder().decode(SavedGameState.self, from: $0) }
     }
@@ -569,6 +547,11 @@ class GameState: ObservableObject {
     private static func nextPaletteIndex() -> Int {
         guard let last = UserDefaults.standard.object(forKey: lastPaletteKey) as? Int else { return 0 }
         return TeamPalette.index(after: last)
+    }
+
+    func usePalette(_ index: Int) {
+        paletteIndex = index
+        rememberPalette()
     }
 
     private func rememberPalette() {
@@ -626,6 +609,8 @@ class GameState: ObservableObject {
             halftimePending: showHalftimeModal,
             gameStartDate: gameStartDate,
             paletteIndex: paletteIndex,
+            edits: edits,
+            history: history,
             timestamp: Date()
         )
 
@@ -670,6 +655,8 @@ class GameState: ObservableObject {
         gameStartDate = savedState.gameStartDate ?? savedState.timestamp
         // They were all played in the first pair.
         paletteIndex = savedState.paletteIndex ?? 0
+        edits = savedState.edits ?? [:]
+        history = savedState.history ?? []
         finishedAt = nil
         gameStarted = true
 

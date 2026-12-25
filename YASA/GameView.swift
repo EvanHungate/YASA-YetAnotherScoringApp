@@ -97,6 +97,7 @@ struct GameView: View {
         .sheet(isPresented: $gameState.showWinnerModal) {
             FinishView(gameState: gameState)
                 .interactiveDismissDisabled(true)
+                .syncConflictAlert(gameState, onFinishScreen: true)
         }
     }
 

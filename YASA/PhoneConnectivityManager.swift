@@ -24,7 +24,6 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
     @Published var lastError: String?
 
     weak var gameState: GameState?
-    private var lastSyncedTimestamp: Date?
 
     private override init() {
         super.init()
@@ -46,7 +45,7 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
 
     /// Send current game state to Watch
     func sendGameState() {
-        guard gameState != nil else {
+        guard let gameState else {
             print("[PhoneConnectivity] No game state to send")
             return
         }
@@ -63,21 +62,26 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
 
         let message: [String: Any] = [
             "type": "GAME_STATE_UPDATE",
-            "timestamp": ISO8601DateFormatter().string(from: Date()),
-            "payload": gameStateToDictionary()
+            "payload": gameState.syncPayload()
         ]
 
         if WCSession.default.isReachable {
             WCSession.default.sendMessage(message, replyHandler: nil) { error in
                 print("[PhoneConnectivity] Failed to send message: \(error.localizedDescription)")
+                Self.leaveForLater(message)
             }
-            print("[PhoneConnectivity] Sent immediate update to Watch")
         } else {
-            WCSession.default.transferUserInfo(message)
-            print("[PhoneConnectivity] Queued update for Watch")
+            Self.leaveForLater(message)
         }
+    }
 
-        lastSyncedTimestamp = Date()
+    /// The Watch gets this when it next wakes. Only the latest is kept, which is all it needs.
+    nonisolated private static func leaveForLater(_ message: [String: Any]) {
+        do {
+            try WCSession.default.updateApplicationContext(message)
+        } catch {
+            print("[PhoneConnectivity] Failed to leave an update: \(error.localizedDescription)")
+        }
     }
 
     /// Tell the Watch that a game was reset, so it returns to setup too.
@@ -153,13 +157,19 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveMessage message: [String : Any]) {
         DispatchQueue.main.async {
-            self.handleIncomingMessage(message)
+            self.handleIncomingMessage(message, isLive: true)
         }
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String : Any] = [:]) {
         DispatchQueue.main.async {
-            self.handleIncomingMessage(userInfo)
+            self.handleIncomingMessage(userInfo, isLive: false)
+        }
+    }
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        DispatchQueue.main.async {
+            self.handleIncomingMessage(applicationContext, isLive: false)
         }
     }
 
@@ -209,7 +219,7 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
 
     // MARK: - Private Methods
 
-    private func handleIncomingMessage(_ message: [String: Any]) {
+    private func handleIncomingMessage(_ message: [String: Any], isLive: Bool) {
         guard let type = message["type"] as? String else {
             print("[PhoneConnectivity] Invalid message format")
             return
@@ -220,7 +230,7 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
         switch type {
         case "GAME_STATE_UPDATE":
             if let payload = message["payload"] as? [String: Any] {
-                updateGameState(from: payload, remoteTimestamp: message["timestamp"] as? String)
+                updateGameState(from: payload, isLive: isLive)
             }
 
         case "GAME_RESET":
@@ -236,124 +246,18 @@ class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    private func updateGameState(from payload: [String: Any], remoteTimestamp: String?) {
-        guard let gameState = gameState else { return }
+    private func updateGameState(from payload: [String: Any], isLive: Bool) {
+        guard let gameState else { return }
 
-        if gameState.isUpdateForEndedGame(payload), let endedGame = gameState.lastEndedGame {
-            // The Watch missed the reset, so repeat it.
+        switch gameState.receive(payload) {
+        case .none:
+            break
+        case .state:
+            // An update that waited to be delivered may be out of date by now, so only
+            // a live one shows what the other device has.
+            if isLive || gameState.syncConflict != nil { sendGameState() }
+        case .reset(let endedGame):
             sendGameReset(gameStartDate: endedGame)
-            return
         }
-        guard gameState.shouldApplyUpdate(payload) else {
-            print("[PhoneConnectivity] Ignoring update that would undo a newer state")
-            return
-        }
-
-        let remoteDate = remoteTimestamp.flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date()
-        let localDate = lastSyncedTimestamp ?? Date.distantPast
-
-        let timeDiff = remoteDate.timeIntervalSince(localDate)
-
-        // If local is clearly newer, don't update (we're the source of truth for setup)
-        if timeDiff < -1.0 && gameState.gameStarted {
-            print("[PhoneConnectivity] Local state is newer, ignoring remote")
-            return
-        }
-
-        // Update game state from Watch
-        if let teamAName = payload["teamAName"] as? String {
-            gameState.teamAName = teamAName
-        }
-        if let teamBName = payload["teamBName"] as? String {
-            gameState.teamBName = teamBName
-        }
-        if let scoreA = payload["scoreA"] as? Int {
-            gameState.scoreA = scoreA
-        }
-        if let scoreB = payload["scoreB"] as? Int {
-            gameState.scoreB = scoreB
-        }
-        if let breaksA = payload["breaksA"] as? Int {
-            gameState.breaksA = breaksA
-        }
-        if let breaksB = payload["breaksB"] as? Int {
-            gameState.breaksB = breaksB
-        }
-        if let pullingTeam = payload["pullingTeam"] as? String {
-            gameState.pullingTeam = pullingTeam
-        }
-        if let initialPuller = payload["initialPuller"] as? String {
-            gameState.initialPuller = initialPuller
-        }
-        if let rotationCycle = payload["rotationCycle"] as? [String] {
-            gameState.rotationCycle = rotationCycle
-        }
-        if let rotationIndex = payload["rotationIndex"] as? Int {
-            gameState.rotationIndex = rotationIndex
-        }
-        if let rotationStart = payload["rotationStart"] as? String {
-            gameState.rotationStart = rotationStart
-        }
-        if let useLineRolling = payload["useLineRolling"] as? Bool {
-            gameState.useLineRolling = useLineRolling
-        }
-        if let openCount = payload["openCount"] as? Int {
-            gameState.openCount = openCount
-        }
-        if let fmpCount = payload["fmpCount"] as? Int {
-            gameState.fmpCount = fmpCount
-        }
-        if let openCursor = payload["openCursor"] as? Int {
-            gameState.openCursor = openCursor
-        }
-        if let fmpCursor = payload["fmpCursor"] as? Int {
-            gameState.fmpCursor = fmpCursor
-        }
-        if let targetPoints = payload["targetPoints"] as? Int {
-            gameState.targetPoints = targetPoints
-        }
-        if let totalPoints = payload["totalPoints"] as? Int {
-            gameState.totalPoints = totalPoints
-        }
-        if let halftimeReached = payload["halftimeReached"] as? Bool {
-            gameState.halftimeReached = halftimeReached
-        }
-        if let gameStartedValue = payload["gameStarted"] as? Bool {
-            gameState.gameStarted = gameStartedValue
-        }
-
-        gameState.applyRemoteTiming(payload)
-
-        lastSyncedTimestamp = remoteDate
-        print("[PhoneConnectivity] Updated game state from Watch - Score: \(gameState.scoreA)-\(gameState.scoreB)")
-    }
-
-    private func gameStateToDictionary() -> [String: Any] {
-        guard let gameState = gameState else { return [:] }
-
-        let payload: [String: Any] = [
-            "teamAName": gameState.teamAName,
-            "teamBName": gameState.teamBName,
-            "scoreA": gameState.scoreA,
-            "scoreB": gameState.scoreB,
-            "breaksA": gameState.breaksA,
-            "breaksB": gameState.breaksB,
-            "pullingTeam": gameState.pullingTeam,
-            "initialPuller": gameState.initialPuller,
-            "rotationCycle": gameState.rotationCycle,
-            "rotationIndex": gameState.rotationIndex,
-            "rotationStart": gameState.rotationStart,
-            "useLineRolling": gameState.useLineRolling,
-            "openCount": gameState.openCount,
-            "fmpCount": gameState.fmpCount,
-            "openCursor": gameState.openCursor,
-            "fmpCursor": gameState.fmpCursor,
-            "targetPoints": gameState.targetPoints,
-            "totalPoints": gameState.totalPoints,
-            "halftimeReached": gameState.halftimeReached,
-            "gameStarted": gameState.gameStarted,
-            "timestamp": ISO8601DateFormatter().string(from: Date())
-        ]
-        return payload.merging(gameState.timingPayload()) { current, _ in current }
     }
 }
