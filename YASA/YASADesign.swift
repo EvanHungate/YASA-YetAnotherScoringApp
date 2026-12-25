@@ -131,8 +131,7 @@ struct BreakCelebrationView: View {
             }
 
             Text("BREAK")
-                .font(.custom("Anton-Regular", size: badgeSize))
-                .font(.system(size: badgeSize, weight: .black, design: .condensed))
+                .font(.system(size: badgeSize, weight: .black).width(.condensed))
                 .tracking(big ? 4 : 1.5)
                 .foregroundColor(.white)
                 .padding(.horizontal, big ? 26 : 11)

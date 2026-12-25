@@ -102,6 +102,10 @@ class GameState: ObservableObject {
     // History for undo
     private var history: [GameStateSnapshot] = []
 
+    // The implicit main-actor deinit crashes when a test releases a GameState on the
+    // iOS and watchOS 26.2 simulators. There is nothing to clean up here.
+    nonisolated deinit {}
+
     // MARK: - Setup Functions
 
     /// Builds the rotation cycle based on starting ratio
