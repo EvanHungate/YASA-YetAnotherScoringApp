@@ -31,6 +31,14 @@ struct ContentView: View {
                 showResumeAlert = true
             }
         }
+        // The finish screen is shown by GameView, and the game can end on the Watch
+        // while Controls is open here.
+        .onChange(of: gameState.showWinnerModal) { _, isShowing in
+            if isShowing { showControls = false }
+        }
+        .onChange(of: gameState.gameStarted) { _, isStarted in
+            if !isStarted { showControls = false }
+        }
         .onChange(of: connectivity.lastSavedDate) { _, newValue in
             guard newValue != nil else { return }
             withAnimation { showSavedBanner = true }
